@@ -104,8 +104,14 @@ const torchable = () => !!caps().torch;
 const minZoom = () => { const z = caps().zoom; return z?.min < 1 ? z.min : 0; };
 const hasWide = () => minZoom() || (facing === 'environment' && wideDevice ? .5 : 0);
 const realTwo = () => caps().zoom?.max >= 2;
+const size = {width:{ideal:2560}, height:{ideal:1440}};
+// applyConstraints replaces everything asked for before, so send the size, zoom and light together or the framing changes.
+function tune() {
+  const set = {...(caps().zoom && {zoom:zoom < 1 ? minZoom() || 1 : zoom === 2 && realTwo() ? 2 : 1}), ...(torchable() && {torch:lit})};
+  return stream.getVideoTracks()[0].applyConstraints({...size, advanced:[set]});
+}
 async function setZoom() {
-  if (caps().zoom) await stream.getVideoTracks()[0].applyConstraints({advanced:[{zoom:zoom < 1 ? minZoom() || 1 : zoom === 2 && realTwo() ? 2 : 1}]}).catch(() => {});
+  if (caps().zoom) await tune().catch(() => {});
   // Without a zoom the page can set, 2x crops the middle of the picture
   video.style.transform = [facing === 'user' && 'scaleX(-1)', zoom === 2 && !realTwo() && 'scale(2)'].filter(Boolean).join(' ');
 }
@@ -122,7 +128,6 @@ async function findWide() {
 async function openCamera(change) {
   if (opening || (!change && stream?.getVideoTracks()[0].readyState === 'live')) return;
   opening = true; if (change) closeCamera(); sync();
-  const size = {width:{ideal:2560}, height:{ideal:1440}};
   const get = v => navigator.mediaDevices.getUserMedia({audio:false, video:{...v, ...size}});
   try {
     const id = zoom < 1 && facing === 'environment' && wideDevice; onWide = !!id;
@@ -150,7 +155,7 @@ for (const [id, z] of [['z05', .5], ['z1', 1], ['z2', 2]]) $(id).onclick = async
 };
 $('torch').onclick = async () => {
   lit = !lit;
-  try { await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:lit}]}); } catch { lit = false; }
+  try { await tune(); } catch { lit = false; }
   sync();
 };
 async function shoot() {

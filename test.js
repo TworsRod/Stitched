@@ -21,7 +21,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
     navigator.mediaDevices.getUserMedia = c => { asked.push(c.video); if (window.noCam || localStorage.noCam) throw new DOMException('no', 'NotAllowedError'); return g({ video: true }); };
     const P = MediaStreamTrack.prototype;
     P.getCapabilities = () => window.lens || (asked.at(-1).facingMode === 'user' ? {} : { torch: true, zoom: { min: .5, max: 10 } });
-    P.applyConstraints = async c => { set.push(c.advanced[0]); };
+    P.applyConstraints = async c => { set.push(c.advanced[0]); window.widths = (window.widths || []).concat(c.width?.ideal); };
   });
   const shot = async n => { if (out) { await p.waitForTimeout(350); await p.screenshot({ path: `${out}/${n}.png` }); } };
   const page = 'file://' + path.resolve(__dirname, 'index.html');
@@ -38,8 +38,9 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // Camera: opens by itself, 0.5x and 2x, light, flip
   assert.equal(await p.evaluate(() => asked[0].facingMode), 'environment');
   await p.click('#z05'); await p.click('#z2'); await p.click('#torch');
-  assert.deepEqual(await p.evaluate(() => set), [{ zoom: 1 }, { zoom: .5 }, { zoom: 2 }, { torch: true }]);
   await p.click('#torch'); await p.click('#z1');
+  assert.deepEqual(await p.evaluate(() => set.map(s => [s.zoom, s.torch])), [[1, false], [.5, false], [2, false], [2, true], [2, false], [1, false]]);
+  assert((await p.evaluate(() => widths)).every(w => w === 2560)); // every change keeps the size asked for
   await p.click('#flip'); await ready(); assert.equal(await p.evaluate(() => asked.at(-1).facingMode), 'user');
   assert(!await vis('#zoom') && !await vis('#torch'));
   await p.evaluate(() => { window.lens = {}; navigator.mediaDevices.enumerateDevices = async () => [{ kind: 'videoinput', deviceId: 'uw', label: 'Back Ultra Wide Camera' }]; });

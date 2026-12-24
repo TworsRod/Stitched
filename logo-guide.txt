@@ -16,13 +16,13 @@ Labels: sharp even lettering, size usually on its own small tab. Older "Polo by 
 Don't flag: pony size, colour or position; made in China, Vietnam, Peru, Philippines, Hong Kong, Korea, Singapore, USA; Japanese-market tags (licensed makers from 1978, e.g. Impact 21, Seibu, Onward Kashiyama, Naigai); Lauren, Chaps, RRL, RLX, Polo Sport, Polo Jeans lines, some with no pony. U.S. Polo Assn. and Polo Club items are other brands, not fake Ralph Lauren.
 Ask for: pony filling the frame; then neck label and care tag.
 
-Nike [B]. Swoosh edges clean, tail sharp, embroidery or print even. Bad: blunt, ragged or misshapen swoosh, misspelt tag. Modern code on the inner tag: 6 characters, dash, 3 digits (like DD1234-100). Vintage has none or older formats. Rough neck-tag era, for age only: orange swoosh about 1978-83, blue 1983-88, grey 1987-95, white 1994-2000, silver 2000-06.
+Nike [B]. Swoosh edges clean, tail sharp, embroidery or print even. Bad: blunt, ragged or misshapen swoosh, misspelt tag. Modern code on the inner tag: 6 characters, dash, 3 digits (like DD1234-100). Vintage has none or older formats. A small code under the wash tag often starts SP, SU, FA or HO plus the year (age only). Rough neck-tag era, for age only: orange swoosh about 1978-83, blue 1983-88, grey 1987-95, white 1994-2000, silver 2000-06.
 Ask for: swoosh, neck tag, small wash tag with code.
 
-Adidas [B]. Even lettering and spacing, evenly cut trefoil leaves or bars, straight stripes. Bad: threads trailing between letters, wrong font, crooked stripes, uneven leaves. Modern article code: 2 letters + 4 digits (like IE0579); both shoes match. Don't flag: trefoil, bars, Originals, Equipment; old items with no such code; Descente on the tag with O/XO sizes (Japan licence to 1998).
+Adidas [B]. Even lettering and spacing, evenly cut trefoil leaves or bars, straight stripes. Bad: threads trailing between letters, wrong font, uneven letter spacing, crooked stripes, uneven leaves; on football shirts a wordmark not touching the bars; on shoes a tongue code that belongs to another model. Modern article code: 2 letters + 4 digits (like IE0579); both shoes match. Don't flag: trefoil, bars, Originals, Equipment; old items with no such code; Descente on the tag with O/XO sizes (Japan licence to 1998).
 Ask for: logo, neck or tongue tag, code label.
 
-Carhartt and Carhartt WIP [B]. Square patch with a C swoosh that sits tilted (normal). Bad: patch rectangular or irregular, misspelling, WIP "WORK IN PROGRESS" lettering narrow and thin, care tag describing another garment type, brand and size labels in clearly different shades. Don't flag: union tags, 3 or 4 digit date codes, made in USA or Mexico, heavy wear. Watch for a loose patch sewn onto a reworked or unbranded garment.
+Carhartt and Carhartt WIP [B]. Square patch with a C swoosh that sits tilted (normal). Bad: patch rectangular or irregular, misspelling, WIP "WORK IN PROGRESS" lettering narrow and thin, care tag describing another garment type, brand and size labels in clearly different shades, WIP patch with blurry thick lettering, frayed edges or sewn crooked. Don't flag: union tags, 3 or 4 digit date codes, made in USA or Mexico, heavy wear. Watch for a loose patch sewn onto a reworked or unbranded garment.
 Ask for: patch square-on, neck label, care tag, a rivet or button.
 
 Abercrombie & Fitch [B, weak on fakes]. Side-view moose, small and dense. Bad: awkward, very fat or thin moose; misspelling. "& Fitch Co." or "1892" on 1990s-2000s pieces does not mean antique; pre-1988 pieces are from the old outdoor company (New York, Chicago labels). RN 75654 is common. Hollister [C]: seagull, often printed or stitched.
@@ -42,9 +42,11 @@ Champion [B]: clean C on cuff or chest; "Reverse Weave" has ribbed side panels |
 Puma [B]: slim cat, clear legs and ears | fat cat, rough back legs.
 New Balance [B]: N follows the model | lookalike names (New Barlun, New Boom), no tongue label | no QR before May 2025.
 Converse [B]: crisp ankle patch and heel label | blurry patch, deformed star, excess glue | Japanese Converse is a separate licence.
-Burberry [C]: crisp knight, woven regular check | misspelling, blurred or printed check | "Burberrys", Japanese Blue/Black Label, logos with no knight.
-Tommy Hilfiger [C]: flag navy top and bottom, white left, red right | colours swapped, misspelling | tonal or crest logos.
-Under Armour, FILA, Asics, Umbro, Kappa, Brooks Brothers [C]: only misspelling or plainly lopsided logo; FILA and Kappa have genuine Korean and Japanese licences.
+Burberry [B]: crisp knight, sharp woven check that lines up at seams and pockets | misspelling, blurry or broken check, colour on the face only (check the reverse), glued label | "Burberrys" (before 1999), Japanese Blue/Black Label, Haymarket check, logos with no knight.
+Tommy Hilfiger [C]: flag navy top and bottom, white left, red right | colours swapped, misspelling | tonal, crest, slanted Athletic, "Jeans" and thin Denim flags.
+Umbro [B]: crisp even double diamond | soft, uneven or badly spaced diamonds, label wrong for the claimed age | red centre diamond on some.
+Kappa [B]: two figures back to back, clean | wrong figures, bulging wordmark | some shirts have no front logo.
+Under Armour, FILA, Asics, Brooks Brothers [C]: only misspelling or plainly lopsided logo; FILA has genuine Korean and Japanese licences and many logo versions.
 
 STREETWEAR
 CDG Play [A]: rounded heart, stitched pupils, side tags made in Japan | pointed lobes, printed pupils on a patch | Converse shoes have printed hearts, made in Vietnam.

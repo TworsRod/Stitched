@@ -602,8 +602,8 @@ const marketPrompt = area => `Find where local people dig for cheap second-hand 
 ${RULES}
 
 Work in two passes.
-Pass 1, collect names. Search in the local language at least eight times, varying the wording: each local second-hand word with "market"; where to hunt second-hand clothes; the biggest and cheapest second-hand clothes markets; weekly or night markets for old goods; bale or bulk clothes; outer districts, not just the centre; local news or video titles; Reddit or traveller reports. Write down every market, street or district named in any result, even once.
-Pass 2, check names. Search each collected name by itself with the local second-hand word. Keep it if a page says clothes are sold there. A second-hand market that locals name on even one dedicated local page stays; if you can't tell whether it sells clothes, say so in "heads_up".
+Pass 1, collect names. Search only in the local language, at least eight times, varying the wording: each local second-hand slang word with "market"; "where to" hunt second-hand clothes; "biggest" and "cheapest" second-hand clothes market; weekly or night fair markets for old goods; bulk or bale clothes; outer districts and wards, not just the centre; video titles. Write down every market, street or ward named in any result, even once.
+Pass 2, check names. Search each collected name by itself with the local second-hand word. Keep it if a page says clothes are sold there. A market that locals name on even one dedicated local page stays. That includes a general used-goods market where no page mentions clothes: keep it and say in "heads_up" that clothes aren't confirmed.
 
 Rank markets with piles of clothes first, then by how many independent local pages name them. "mentions" is how many pages you found that name it.
 Reply with only this JSON, in plain British English:

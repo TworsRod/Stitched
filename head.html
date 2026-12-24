@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Stitched</title>
+<meta name="claude:search" content="Stitched is a phone-first thrift shopping app. It opens on a live camera: take any photos of a garment and Claude estimates its resale value in Singapore dollars and local currency, with real listings, a checklist of logo, label and stitching signs for fakes, age, origin and what to pay. White sheets slide over the camera. Thrift spots lists the second-hand markets and shops locals recommend in a city, with source and map links, visited ticks and notes. Finds can be saved to a Google Sheet. Also a clothing identifier, fake logo checker, resale price checker and thrift store finder.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light;--ink:#111418;--soft:#525a66;--blue:#1d4ed8;--green:#146c43;--amber:#8a4b00;--red:#b42318;--line:#e3e6eb;--edge:#8a919c;--fill:#f0f2f5;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:#2a2e35}
+body{font:400 16px/1.4 "Instrument Sans",system-ui,sans-serif;color:var(--ink);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button,a,summary,label.pill{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+h1,h2,p,ul,ol,dl,dd{margin:0;padding:0}
+ul,ol{list-style:none}
+h1{font-size:24px;line-height:1.25;font-weight:700;text-wrap:balance;outline:0}
+h2{font-size:17px;line-height:1.35;font-weight:700;margin:24px 0 4px}
+a{color:var(--blue);text-underline-offset:3px}
+.soft{color:var(--soft)}.small{font-size:15px}
+.good{color:var(--green)}.warn{color:var(--amber)}.bad{color:var(--red)}
+svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#app{position:relative;height:100dvh;max-width:480px;margin:auto;overflow:hidden;background:#3b4048;isolation:isolate}
+#view{position:absolute;inset:0;overflow:hidden}
+video{width:100%;height:100%;object-fit:cover;display:block}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#flash.on{animation:flash .25s ease-out}@keyframes flash{from{opacity:.8}}
+#corners{position:absolute;left:50%;top:calc(var(--top) + 24vh);width:200px;height:200px;transform:translate(-50%,-50%);--c:#fff 0 0/28px 4px no-repeat;background:linear-gradient(#fff,#fff) 0 0/32px 4px,linear-gradient(#fff,#fff) 0 0/4px 32px,linear-gradient(#fff,#fff) 100% 0/32px 4px,linear-gradient(#fff,#fff) 100% 0/4px 32px,linear-gradient(#fff,#fff) 0 100%/32px 4px,linear-gradient(#fff,#fff) 0 100%/4px 32px,linear-gradient(#fff,#fff) 100% 100%/32px 4px,linear-gradient(#fff,#fff) 100% 100%/4px 32px;background-repeat:no-repeat;filter:drop-shadow(0 0 2px #111418)}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 16px;border:0;border-radius:24px;background:var(--ink);color:#fff;font-weight:500;white-space:nowrap;cursor:pointer;position:relative}
+.pill:focus-visible,.pill:focus-within,#shutter:focus-visible,#strip button:focus-visible{outline:3px solid #fff;outline-offset:-5px}
+.pill:active,.btn:active{opacity:.85}
+.pill:disabled,.pill.off{opacity:.55}
+.pill input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer;font-size:0}
+#topbar{position:absolute;inset:calc(var(--top) + 16px) 16px auto;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+#name{font-size:22px;line-height:1.2;color:#fff;margin-top:8px;padding-bottom:4px;border-bottom:2px dashed #fff;filter:drop-shadow(0 0 3px #111418) drop-shadow(0 0 1px #111418)}#items:not(:empty){margin-top:12px}
+#items,#right{display:grid;gap:8px;justify-items:start}#right{justify-items:end;flex:none}
+#left{display:grid;justify-items:start}#items .pill{max-width:100%;overflow:hidden}#items span{overflow:hidden;text-overflow:ellipsis}
+#bottom{position:absolute;inset:auto 16px max(24px,calc(var(--bot) + 12px));display:grid;gap:16px}
+#tip{justify-self:start;display:flex;gap:4px;align-items:flex-start;background:var(--ink);color:#fff;border-radius:20px;padding:8px 16px;font-size:15px}
+#tip b{display:block}#tip p{padding:0 0 4px}
+.x{flex:none;width:44px;height:44px;margin:-8px -16px -8px 0;border:0;background:none;color:inherit;display:grid;place-items:center}
+#mid{display:flex;align-items:center;gap:12px;min-height:48px}
+#strip{display:flex;gap:16px;overflow-x:auto;padding:14px 14px 2px 0;scrollbar-width:none;flex:1}
+#strip button{position:relative;flex:none;width:60px;height:60px;padding:0;border:0;background:none;border-radius:12px}
+#strip img,.thumbs img{width:100%;height:100%;object-fit:cover;border:2px solid #fff;border-radius:12px;box-shadow:0 0 0 1px var(--ink);display:block}
+#strip .i{position:absolute;right:-12px;top:-12px;width:24px;height:24px;padding:5px;border-radius:12px;background:var(--ink);color:#fff;stroke-width:3}
+#strip .bad img{border-color:#ffb4ab}#strip small{position:absolute;inset:auto 2px 2px;background:var(--red);color:#fff;font-size:12px;font-weight:500;line-height:18px;border-radius:0 0 10px 10px}
+#zoom{display:flex;background:var(--ink);border-radius:24px;padding:2px;margin-left:auto;flex:none}
+#zoom button{min-width:44px;height:44px;border:0;border-radius:22px;background:none;color:#fff;font-size:14px;font-weight:700;padding:0}
+#zoom [aria-pressed=true]{background:#fff;color:var(--ink)}
+#row{display:grid;grid-template-columns:108px 1fr 108px;align-items:center}
+#shutter,#snap{justify-self:center;width:76px;height:76px;border-radius:50%;border:4px solid var(--ink);background:#fff;box-shadow:0 0 0 3px #fff,0 0 0 5px var(--ink);padding:0}
+#shutter:active,#snap:active{transform:scale(.95)}#shutter:disabled,#snap:disabled{opacity:.5}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:4px 16px;border-radius:14px;border:1.5px solid var(--edge);background:#fff;color:var(--ink);font-weight:700;text-align:center;text-decoration:none}
+.btn.main{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.mini{min-height:44px;font-size:15px;padding:0 12px;border-radius:12px}
+.btn:disabled{opacity:.5;cursor:default}
+.wide{width:100%}
+#go{min-height:56px;font-size:17px}
+.sheet{position:absolute;inset:132px 0 0;background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -4px 16px #1114182e;display:flex;flex-direction:column;animation:up .28s cubic-bezier(.22,1,.36,1)}
+@keyframes up{from{transform:translateY(40%);opacity:0}}
+.sheet::before{content:"";flex:none;align-self:center;width:36px;height:5px;margin:8px 0 12px;border-radius:3px;background:#c3c8d0}
+.body{flex:1;overflow-y:auto;padding:0 20px 24px;overscroll-behavior:contain}
+.foot{flex:none;display:flex;gap:12px;padding:12px 16px max(20px,calc(var(--bot) + 8px));border-top:1px solid var(--line)}.foot .btn{flex:1}.foot .btn.fit{flex:none}
+.thumbs{position:absolute;left:16px;top:calc(var(--top) + 52px);display:flex;gap:8px;right:16px;overflow:hidden}.thumbs img{width:64px;height:64px;flex:none}
+#closer{inset:auto 0 0}#closer .body{display:grid;gap:12px;justify-items:center;text-align:center}
+#snap{width:80px;height:80px;border-color:#fff;background:var(--blue);box-shadow:0 0 0 3px var(--blue);margin:8px}
+#wait{inset:auto 0 0}
+#steps li{display:flex;gap:12px;align-items:center;min-height:48px;border-bottom:1px solid var(--line)}
+.spin{width:20px;height:20px;flex:none;border:2.5px solid #c9d6f8;border-top-color:var(--blue);border-radius:50%;animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+.dot{width:20px;height:20px;flex:none;border:2px solid #c3c8d0;border-radius:50%}
+#result{inset:calc(var(--top) + 132px) 0 0}
+#item{font-size:20px;line-height:1.3}
+.big{font-size:40px;line-height:1.1;font-weight:700;margin:16px 0 4px;text-wrap:balance}
+.big.long{font-size:32px}
+.busy{display:flex;gap:12px;align-items:center;background:var(--fill);border-radius:12px;padding:10px 12px;margin-top:12px}
+.list li,.list div{display:flex;gap:12px;align-items:center;min-height:44px;padding:8px 0;border-bottom:1px solid var(--line)}
+.list .i{align-self:flex-start;margin-top:1px}
+.list b{flex:none;min-width:56px;font-variant-numeric:tabular-nums}
+.list dt{flex:none;width:96px;color:var(--soft)}.list div{align-items:baseline}
+.list a{overflow-wrap:anywhere}
+.field{display:flex;align-items:center;gap:8px;margin-top:20px;font-weight:700}
+.box{display:flex;align-items:center;margin-left:auto;width:224px;height:48px;border:1.5px solid var(--edge);border-radius:12px;padding-left:12px;background:#fff}
+.box:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.box input,.box select{border:0;background:none;outline:0;height:44px;font-weight:500;width:100%}.box select{width:86px;flex:none;color:var(--soft)}
+.in{width:100%;min-height:48px;border:1.5px solid var(--edge);border-radius:12px;padding:0 12px;background:#fff}
+.line{display:flex;gap:8px;margin-top:8px}.line .btn{flex:none}
+.lab{display:block;font-weight:700;margin-top:16px}
+.offer{background:var(--fill);border-radius:14px;padding:12px 16px;margin-top:16px}.offer q{display:block;font-size:20px;font-weight:700;margin:4px 0;quotes:none}
+.chk{display:flex;gap:12px;align-items:center;min-height:48px}.chk input{width:22px;height:22px;accent-color:var(--blue);margin:0}
+.wrap{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#shops{inset:calc(var(--top) + 84px) 0 0}
+[aria-pressed=true].btn{background:var(--ink);border-color:var(--ink);color:#fff}
+.spots>li{display:grid;grid-template-columns:28px 1fr;padding:16px 0;border-bottom:1px solid var(--line)}
+.spots h3{font-size:17px;line-height:1.35;font-weight:700;margin:0}
+.spots .n{font-weight:700;color:var(--soft)}
+.src{display:flex;flex-wrap:wrap;gap:0 16px}.src a{display:inline-flex;align-items:center;min-height:44px;font-size:15px}
+summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue);font-weight:500;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+#nocam{position:absolute;inset:calc(var(--top) + 96px) 16px auto;background:#fff;border-radius:24px;padding:20px;display:grid;gap:12px}
+@media (max-height:720px){.sheet#result{top:calc(var(--top) + 84px)}.thumbs{top:calc(var(--top) + 12px)}#bottom{gap:12px}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important}.spin{animation-duration:2s!important}}
+</style>
+</head>
+<body>
+<svg hidden>
+<symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-light" viewBox="0 0 24 24"><path d="M12 13v1"/><path d="M17 2a1 1 0 0 1 1 1v4a3 3 0 0 1-.6 1.8l-.6.8A4 4 0 0 0 16 12v8a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-8a4 4 0 0 0-.8-2.4l-.6-.8A3 3 0 0 1 6 7V3a1 1 0 0 1 1-1z"/><path d="M6 6h12"/></symbol>
+<symbol id="i-flip" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+</svg>
+<div id="app">
+  <main id="cam">
+    <div id="view"><video id="video" playsinline muted autoplay hidden aria-label="Live camera"></video><div id="flash"></div></div>
+    <div id="controls">
+      <div id="nocam" hidden>
+        <h2 style="margin:0;font-size:20px">No live camera here</h2>
+        <p class="soft">The Claude app doesn't allow it, so open this page in Safari or Chrome. If you're already there, check that the camera is allowed for claude.ai.</p>
+        <button class="btn main" id="open" type="button">Try the camera again</button>
+        <p class="soft small">You can still use the white button to take one photo at a time.</p>
+      </div>
+      <div id="topbar">
+        <div id="left"><h1 id="name">Stitched</h1><div id="items" aria-live="polite"></div></div>
+        <div id="right">
+          <button class="pill" type="button" id="toShops"><svg class="i" aria-hidden="true"><use href="#i-map-pin"/></svg>Shops</button>
+          <button class="pill" type="button" id="torch" aria-pressed="false" hidden><svg class="i" aria-hidden="true"><use href="#i-light"/></svg><span>Light</span></button>
+        </div>
+      </div>
+      <div id="bottom">
+        <div id="tip" role="status" hidden></div>
+        <div id="mid"><div id="strip"></div>
+          <div id="zoom" role="group" aria-label="Zoom" hidden><button type="button" id="z05" aria-label="Zoom 0.5 times">0.5x</button><button type="button" id="z1" aria-label="Zoom 1 times">1x</button><button type="button" id="z2" aria-label="Zoom 2 times">2x</button></div>
+        </div>
+        <div id="row">
+          <label class="pill" id="galleryBtn"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Gallery<input type="file" id="gallery" accept="image/*" multiple aria-label="Add photos from your gallery"></label>
+          <button id="shutter" type="button" aria-label="Take photo"></button>
+          <button class="pill" id="flip" type="button" aria-label="Flip camera, front or back" hidden><svg class="i" aria-hidden="true"><use href="#i-flip"/></svg>Flip</button>
+        </div>
+        <button class="btn main wide" id="go" type="button" hidden>Get price</button>
+      </div>
+    </div>
+    <input type="file" id="native" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true" hidden>
+  </main>
+
+  <div id="corners" hidden></div>
+  <div class="thumbs" id="thumbs" hidden></div>
+
+  <section class="sheet" id="closer" role="dialog" aria-labelledby="closerT" hidden>
+    <div class="body"><h1 id="closerT" tabindex="-1"></h1><p id="closerWhy" class="soft"></p><div class="thumbs" id="closerPics" style="position:static"></div>
+      <button type="button" id="snap" aria-label="Take photo"></button><p class="soft small" id="closerTip" role="status"></p></div>
+    <div class="foot"><button class="btn fit" type="button" id="closerBack">Back</button><button class="btn" type="button" id="closerGo"></button></div>
+  </section>
+
+  <section class="sheet" id="wait" role="dialog" aria-labelledby="waitT" hidden>
+    <div class="body"><h1 id="waitT" tabindex="-1">Working out a price</h1><ul id="steps" style="margin-top:12px" role="status"></ul><p class="soft small" style="margin-top:12px">Usually under a minute for a rough price. Real listings follow.</p></div>
+    <div class="foot"><button class="btn" type="button" id="stop">Stop</button><button class="btn main" type="button" id="next">Next item</button></div>
+  </section>
+
+  <section class="sheet" id="result" role="dialog" aria-labelledby="item" hidden>
+    <div class="body" id="resBody">
+      <h1 id="item" tabindex="-1"></h1><p class="soft small" id="sure"></p>
+      <p class="big" id="verdict"></p><div id="lines"></div><div id="searching" class="busy" role="status" hidden></div>
+      <div id="ruler"></div>
+      <div class="field"><label for="price">Shop price</label><span class="box"><input id="price" inputmode="text" autocomplete="off" autocapitalize="off"><select id="cur" aria-label="Currency"></select></span></div>
+      <p class="soft small" id="read" role="status" style="text-align:right;margin-top:4px"></p>
+      <div id="rest"></div>
+      <h2>Not what it says?</h2>
+      <form id="fix"><label class="soft small" for="hint">Type the brand or item and I'll check the photos again</label><div class="line"><input class="in" id="hint" autocomplete="off" maxlength="80"><button class="btn">Check again</button></div></form>
+      <h2>Your sizes</h2>
+      <label class="soft small" for="sizes">Used to say if a piece should fit. Kept only in this browser and sent to Claude with the photos.</label>
+      <div class="line"><input class="in" id="sizes" autocomplete="off" maxlength="160"></div>
+      <h2>Save this find</h2>
+      <label class="chk"><input type="checkbox" id="bought">I bought it</label>
+      <button class="btn wide" type="button" id="save">Save to my Google Sheet</button><p class="small" id="saved" role="status" style="margin-top:8px"></p>
+      <p class="soft small" style="margin-top:20px" id="foot"></p>
+    </div>
+    <div class="foot"><button class="btn main" type="button" id="again">Price another item</button><button class="btn fit" type="button" id="more">Add a photo</button></div>
+  </section>
+
+  <section class="sheet" id="shops" role="dialog" aria-labelledby="shopsT" hidden>
+    <div class="body">
+      <h1 id="shopsT" tabindex="-1">Where locals thrift</h1>
+      <div class="wrap" id="cities"></div>
+      <form id="shopForm"><label class="lab" for="area">City or neighbourhood</label><div class="line"><input class="in" id="area" autocomplete="off" maxlength="80" enterkeyhint="search"><button class="btn main">Find</button></div></form>
+      <div id="shopMsg" role="status"></div>
+      <div id="shopOut"></div>
+      <details id="mine" hidden><summary><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add a spot you know</summary><form id="mineForm"><label class="soft small" for="mineName">Name, as it appears on the map</label><div class="line"><input class="in" id="mineName" autocomplete="off" maxlength="80"><button class="btn">Add</button></div></form></details>
+      <p class="src" style="margin-top:8px"><a href="https://www.google.com/maps/search/?api=1&amp;query=second+hand+clothes" target="_blank" rel="noopener">See what's closest in Google Maps</a></p>
+    </div>
+    <div class="foot"><button class="btn" type="button" id="shopsBack">Back to camera</button></div>
+  </section>
+</div>
+<script type="text/plain" id="guide">
+%%GUIDE%%
+</script>

@@ -1,0 +1,144 @@
+// Run: node test.js [screenshotDir]  (Claude and the camera are faked, so this checks the app's own steps, not the prices)
+const { chromium } = require('playwright'), assert = require('assert'), path = require('path');
+(async () => {
+  const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }), out = process.argv[2];
+  const p = await b.newPage({ viewport: { width: 390, height: 844 } });
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.addInitScript(() => {
+    window.calls = []; window.replies = []; window.rows = [];
+    const f = async (prompt, o) => {
+      calls.push({ prompt, n: o.images?.length || 0, web: !!o.webSearch, tier: o.modelTier, w: o.images?.[0].size });
+      const r = window.replies.shift() || { hang: true }; if (r.code) throw r;
+      if (r.hang) return new Promise((y, j) => { r.go = window.release = v => y(v); o.signal.addEventListener('abort', () => j({ code: 'cancelled' })); });
+      o.onText?.({ text: r.text }); return r;
+    };
+    f.limits = async () => ({ images: { maxCount: 10 }, webSearch: true });
+    const mcp = { callTool: async (...a) => { rows.push(a); if (window.sheetFail) throw { code: window.sheetFail }; return { payload: {} }; } };
+    window.claude = { use: async n => n === 'mcp' ? mcp : f };
+    // Pretend to be an iPhone whose back camera zooms from 0.5 and has a light
+    window.asked = []; window.set = [];
+    const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = c => { asked.push(c.video); if (window.noCam || localStorage.noCam) throw new DOMException('no', 'NotAllowedError'); return g({ video: true }); };
+    const P = MediaStreamTrack.prototype;
+    P.getCapabilities = () => window.lens || (asked.at(-1).facingMode === 'user' ? {} : { torch: true, zoom: { min: .5, max: 10 } });
+    P.applyConstraints = async c => { set.push(c.advanced[0]); };
+  });
+  const shot = async n => { if (out) { await p.waitForTimeout(350); await p.screenshot({ path: `${out}/${n}.png` }); } };
+  const page = 'file://' + path.resolve(__dirname, 'index.html');
+  const ready = () => p.waitForFunction(() => !document.querySelector('#video').hidden && !document.querySelector('#flip').disabled && !document.querySelector('#shutter').disabled);
+  const text = s => p.innerText(s), vis = s => p.locator(s).isVisible();
+  const reply = (...r) => p.evaluate(r => { window.replies.push(...r); }, r);
+  const lastCall = () => p.evaluate(() => calls.at(-1));
+  const nPics = n => p.waitForFunction(n => document.querySelectorAll('#strip img').length === n, n);
+  const snap = async n => { await ready(); await p.click('#shutter'); await nPics(n); };
+
+  // Reading prices people type
+  await p.goto(page); await ready();
+  // Camera: opens by itself, 0.5x and 2x, light, flip
+  assert.equal(await p.evaluate(() => asked[0].facingMode), 'environment');
+  await p.click('#z05'); await p.click('#z2'); await p.click('#torch');
+  assert.deepEqual(await p.evaluate(() => set), [{ zoom: 1 }, { zoom: .5 }, { zoom: 2 }, { torch: true }]);
+  await p.click('#torch'); await p.click('#z1');
+  await p.click('#flip'); await ready(); assert.equal(await p.evaluate(() => asked.at(-1).facingMode), 'user');
+  assert(!await vis('#zoom') && !await vis('#torch'));
+  await p.evaluate(() => { window.lens = {}; navigator.mediaDevices.enumerateDevices = async () => [{ kind: 'videoinput', deviceId: 'uw', label: 'Back Ultra Wide Camera' }]; });
+  await p.click('#flip'); await ready(); await p.click('#z05'); await ready();
+  assert.deepEqual(await p.evaluate(() => asked.at(-1).deviceId), { exact: 'uw' });
+  await p.click('#z2'); await ready(); assert.equal(await p.evaluate(() => asked.at(-1).facingMode), 'environment');
+  assert((await p.getAttribute('#video', 'style')).includes('scale(2)')); await p.click('#z1'); // no zoom to set, so it crops
+  await p.evaluate(() => { window.lens = null; }); await p.click('#flip'); await ready(); await p.click('#flip'); await ready();
+
+  await snap(1); await snap(2); await snap(3); await shot('1-camera');
+  await p.click('[aria-label="Remove photo 2"]'); await nPics(2);
+  await p.setInputFiles('#gallery', [{ name: 'a.png', mimeType: 'image/png', buffer: await p.screenshot() }]); await nPics(3);
+
+  const good = { item: 'Polo Ralph Lauren cable-knit jumper <img src=x onerror=alert(1)>', sure: 'medium', describe: 'Polo Ralph Lauren cotton cable knit, cream, M', query: 'Ralph Lauren cable knit', checks: [{ what: 'Horse logo', result: 'ok', note: 'Legs, mallet and rider are all separate' }, { what: 'Care tag', result: 'ok', note: 'Even lettering, on the inside seam' }, { what: 'Neck label', result: 'not_seen', note: '' }], authenticity: 'no_warning_signs', era: 'Modern, 2010s, from the care label', origin: 'American brand, made in Vietnam', material: '100% cotton', condition: 'Check cuffs for pilling', size: 'M, US sizing', fit: 'empty', shop_price: { amount: '350k', currency: 'VND' }, low_sgd: 'S$55', high_sgd: 30, market: 'SG', price_reason: 'Common style with steady demand.', thrift_low: 150000, thrift_high: 300000, haggle: { local: '{amount} được không chị?', say: '{amount} doo-uhk kohng chee?', means: 'Is {amount} okay?' } };
+  const look = d => ({ text: 'Here you go:\n```json\n' + JSON.stringify({ ...good, ...d }).replace(/}$/, ',}') + '\n```\nHope {that} helps' });
+  const listings = [{ title: 'RL cable knit', price: '1,200,000', currency: 'VND', type: 'sold', same: true, url: 'https://www.carousell.sg/p/1?utm_source=x' }, { title: 'RL jumper', price: 45, currency: 'USD', type: 'asking', url: 'https://ebay.com/itm?id=2' }, { title: 'SWAPPED', price: 99, currency: 'USD', type: 'sold', url: 'https://ebay.com/itm?id=3' }];
+  const market = d => ({ text: JSON.stringify({ low_sgd: 32, high_sgd: 58, market: 'SG', price_reason: 'Two close matches.', listings, ...d }), sources: [{ url: 'https://carousell.sg/p/1/', title: 'x' }, { url: 'https://www.ebay.com/itm?id=2', title: 'y' }] });
+  const ask = { text: '{"ask":{"photo":"Get closer to the horse logo","why":"The legs and mallet show whether it was copied."}}' };
+
+  // Close-up request, then a rough price, then the searched price
+  await p.selectOption('#cur', 'VND', { force: true }).catch(() => {}); await p.evaluate(() => { const c = document.querySelector('#cur'); c.value = 'VND'; c.onchange(); });
+  await reply(ask); await p.click('#go'); await p.getByText('Get closer to the horse logo').waitFor(); await shot('2-closer');
+  let c = await lastCall(); assert.deepEqual([c.n, c.web], [3, false]); assert(c.prompt.includes('Good pony') && c.prompt.includes('a country that uses VND'));
+  assert.equal(await text('#closerGo'), "I can't, price it anyway");
+  await p.click('#snap'); await p.waitForFunction(() => document.querySelector('#closerGo').textContent === 'Check again');
+  await reply({ hang: true }); await p.click('#closerGo'); await p.locator('#wait').waitFor(); await shot('3-wait');
+  assert((await lastCall()).prompt.includes('They then took photo 4.'));
+  await reply({ hang: true }); await p.evaluate(r => release(r), look({}));
+  await p.locator('#result').waitFor(); assert((await text('#searching')).includes('Rough price')); assert.equal(await text('#verdict'), 'Good price');
+  await p.waitForFunction(() => calls.at(-1).web); c = await lastCall(); assert.deepEqual([c.n, c.web], [0, true]);
+  await p.evaluate(r => release(r), market({})); await p.locator('#searching').waitFor({ state: 'hidden' }); await shot('4-result');
+  let t = await text('#result');
+  for (const s of ['VND 350,000 (S$17)', 'Sells second-hand in Singapore for about S$32 to S$58', 'Based on 1 sold price and 1 asking price', 'Read from your photo', 'Pay up to', 'VND 640,000', 'S$60', 'sold, carousell.sg', 'not photographed', '240,000 được không chị?']) assert(t.includes(s), s + '\n' + t);
+  assert(!t.includes('SWAPPED')); assert.equal(await p.locator('#result img').count(), 0);
+  await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 420; }); await shot('5-result-more');
+  await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 1e5; }); await shot('6-result-end');
+
+  // Prices as typed
+  const price = async v => { await p.fill('#price', v); await p.locator('#price').blur(); return text('#read'); };
+  assert.equal(await price('350k'), 'VND 350,000 (S$17)'); assert.equal(await price('350.000đ'), 'VND 350,000 (S$17)'); assert.equal(await price('1.2tr'), 'VND 1,200,000 (S$60)'); assert.equal(await text('#verdict'), 'Overpriced');
+  assert((await price('350')).includes("only VND 350")); assert(!(await text('#verdict')).includes('Good')); await shot('7-tiny');
+  await p.click('text=Use VND 350,000'); assert.equal(await text('#verdict'), 'Good price');
+  // Saving: one row, text can't become a formula, no double save
+  await p.evaluate(() => { window.sheetFail = 'server_not_connected'; }); await p.click('#save'); await p.getByText("isn't connected").waitFor();
+  await p.evaluate(() => { window.sheetFail = ''; }); await p.check('#bought'); await p.click('#save'); await p.getByText('Open the Sheet').waitFor(); assert(await p.locator('#save').isDisabled());
+  const row = await p.evaluate(() => rows.at(-1)); assert.deepEqual(row.slice(0, 2), ['Google Sheets', 'append_values']); assert.equal(row[2].values[0].length, 15); assert.deepEqual(row[2].values[0].slice(3, 9), [350000, 'VND', 17.47, 32, 58, 'Yes']);
+
+  // Adding a photo keeps the old price if the new check fails; a reload keeps it too
+  await p.click('#more'); await snap(5); assert((await text('#items')).includes('S$32 to S$58'));
+  await reply({ code: 'upstream_error' }); await p.click('#go'); await p.getByText("The check didn't finish").waitFor();
+  await p.click('#items button'); assert.equal(await text('#verdict'), 'Good price');
+  // Doubts and fakes: shown first, no verdict on what to do
+  await reply(look({ authenticity: 'some_doubts', checks: [...good.checks, { what: 'Mallet', result: 'doubt', note: 'Head looks lumpy, top left' }] }), market({ low_sgd: 60, high_sgd: 90, market: 'US', listings: [] }));
+  await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.getByText('Your call').waitFor(); await shot('8-doubts');
+  t = await text('#result'); assert.equal(await text('#verdict'), 'Good price, if real'); assert(t.indexOf('Mallet') < t.indexOf('Horse logo') && t.indexOf('Mallet') < t.indexOf('Pay up to')); assert(t.includes('in the US') && t.includes("Claude's own estimate"));
+  await reply({ text: '{"authenticity":"likely_fake","checks":[{"what":"Horse logo","result":"wrong","note":"Legs are merged"}],"summary":"Merged legs and a thick mallet"}' });
+  await p.click('text=Get a second opinion'); await p.getByText('Merged legs and a thick mallet').waitFor(); assert.equal((await lastCall()).tier, 'complex'); assert.equal(await text('#verdict'), 'Looks fake');
+  // Correcting the brand
+  await reply(look({ item: 'Chaps jumper', authenticity: 'cannot_tell' }), market({})); await p.fill('#hint', 'Chaps'); await p.click('#fix button'); await p.getByText('Chaps jumper').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert((await p.evaluate(() => calls.at(-2).prompt)).includes('The shopper says it is: "Chaps"')); assert.equal(await p.getAttribute('#verdict', 'class'), 'big  ');
+
+  // Next item while one is still pricing; two at once is the limit
+  await reply({ hang: true }); await p.click('#again'); await nPics(0); await snap(1); await p.click('#go'); await p.click('#next');
+  await reply({ hang: true }); await snap(1); await p.click('#go'); await p.locator('#wait').waitFor(); assert(!await vis('#next')); await shot('9-two');
+  await p.evaluate(() => { window.r2 = window.release; }); await p.click('#stop'); assert(await p.locator('#go').isEnabled());
+  assert((await text('#items')).includes('Pricing')); await shot('10-pills');
+  await p.reload(); await ready(); await p.getByText('S$32 to S$58').click(); assert.equal(await text('#item'), 'Chaps jumper'); assert(!await vis('#more')); await p.click('#again');
+
+  // Bad photos: only the marked one is replaced; forcing never asks again; deleting everything clears the request
+  await snap(1); await snap(2); await reply({ text: '{"retake":{"photos":[2],"why":"Too dark. Move nearer a window."}}' }); await p.click('#go'); await p.getByText('Too dark').waitFor(); await shot('11-retake');
+  const src = i => p.locator('#strip img').nth(i).getAttribute('src'), one = await src(0), two = await src(1);
+  await p.click('#shutter'); await p.waitForFunction(o => ![...document.querySelectorAll('#strip img')].some(i => i.src === o), two); assert.equal(await src(0), one); assert.equal(await p.locator('#strip img').count(), 2);
+  await reply({ text: '{"retake":{"photos":[],"why":"Need the label."}}' }); await p.click('#go'); await p.getByText('One more photo needed').waitFor(); assert.equal(await p.locator('#strip .bad').count(), 0);
+  await reply(ask); await p.click('#go'); await p.locator('#closer').waitFor(); await reply(look({}), { code: 'rate_limited' }); await p.click('#closerGo'); await p.getByText('still the rough price').waitFor();
+  assert((await p.evaluate(() => calls.at(-2).prompt)).includes('Always give a price range'));
+  await p.click('#again'); await snap(1); await reply(ask); await p.click('#go'); await p.locator('#closer').waitFor(); await p.click('#closerBack'); await p.click('[aria-label="Remove photo 1"]'); await snap(1); assert.equal(await text('#go'), 'Get price from 1 photo');
+  await p.context().setOffline(true); await p.click('#go'); await p.getByText('No signal').waitFor(); await p.context().setOffline(false); await p.click('[aria-label="Close message"]');
+  await p.click('[aria-label="Remove photo 1"]');
+
+  // Shops: markets first, swapped or missing links handled, errors keep the list, ticks and notes survive a new search
+  await p.click('#toShops'); assert.equal(await p.getAttribute('#area', 'placeholder'), null);
+  const s = (name, url, d) => ({ name, english: '', area: 'Sample district', good_for: 'Piles of jackets and denim', says: 'Local pages call it the cheapest place to dig.', when: 'Daily, 8am to 6pm', heads_up: 'Check for stains', sources: url ? [url] : [], ...d });
+  const spots = (a, src, d) => ({ text: JSON.stringify({ country: 'Vietnam', currency: 'VND', spots: a, ...d }), sources: src.map(url => ({ url })) });
+  const m1 = spots([s('Chợ Mẫu Không Link'), s('Chợ Mẫu A', 'https://blog.example/a?x=1')], ['https://blog.example/a']), s1 = spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x'), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x']);
+  await reply(m1, s1); await p.fill('#area', 'Hanoi'); await p.click('#shopForm button'); await p.getByText('Shop B').waitFor(); await shot('12-shops');
+  t = await text('#shopOut'); assert(t.indexOf('Chợ Mẫu A') < t.indexOf('Chợ Mẫu Không Link') && t.indexOf('Không Link') < t.indexOf('Shop B')); assert(!t.includes('MADE UP') && t.includes('Reddit r/VietNam') && t.includes('Prices are set to VND'));
+  assert((await p.evaluate(() => calls.at(-2).prompt)).includes('chợ đồ cũ'));
+  await p.locator('#shopOut .btn', { hasText: 'Mark as been' }).first().click(); await p.locator('#shopOut summary').first().click(); await p.locator('#shopOut .in').first().fill('Go early'); await p.locator('#shopOut .in').first().blur();
+  await p.click('#mine summary'); await p.fill('#mineName', 'My market'); await p.click('#mineForm button'); assert((await text('#shopOut')).includes('Added by you')); await shot('13-shops-notes');
+  await reply({ code: 'rate_limited' }, { code: 'rate_limited' }); await p.click('#shopForm button'); await p.locator('#shopMsg b').waitFor(); assert((await text('#shopOut')).includes('Shop B'));
+  await reply(m1, s1); await p.click('#shopForm button'); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' }); t = await text('#shopOut'); assert(t.includes('Been there') && t.includes('My market'));
+  assert.equal(await p.locator('#shopOut .in').first().inputValue(), 'Go early');
+  await p.reload(); await ready(); await p.click('#toShops'); assert((await text('#shopOut')).includes('My market')); await p.click('#shopsBack');
+
+  for (const [width, height] of [[375, 667], [360, 640]]) { await p.setViewportSize({ width, height }); await snap(await p.locator('#strip img').count() + 1); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert(await p.evaluate(() => { const g = document.querySelector('#go').getBoundingClientRect(), t = document.querySelector('#tip').getBoundingClientRect(), r = document.querySelector('#right').getBoundingClientRect(); return g.bottom <= innerHeight && t.top > r.bottom; })); }
+  await shot('14-small');
+  // No live camera (the Claude app): one-at-a-time photos still work
+  await p.setViewportSize({ width: 390, height: 844 }); await p.evaluate(() => { localStorage.clear(); localStorage.noCam = 1; });
+  await p.reload(); await p.getByText('No live camera here').waitFor(); await shot('15-no-camera');
+  await p.setInputFiles('#native', { name: 'a.png', mimeType: 'image/png', buffer: await p.screenshot() }); await nPics(1); assert(await p.locator('#go').isEnabled());
+  assert.deepEqual(errs, []);
+  console.log('all checks passed'); await b.close();
+})().catch(e => { console.error(e); process.exit(1); });

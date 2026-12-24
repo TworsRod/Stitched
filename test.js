@@ -34,6 +34,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
 
   // Reading prices people type
   await p.goto(page); await ready();
+  assert(await vis('#logo')); assert.equal(await text('#name'), 'Stitched');
   // Camera: opens by itself, 0.5x and 2x, light, flip
   assert.equal(await p.evaluate(() => asked[0].facingMode), 'environment');
   await p.click('#z05'); await p.click('#z2'); await p.click('#torch');

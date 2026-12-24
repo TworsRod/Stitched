@@ -34,9 +34,10 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 .pill:focus-visible,.pill:focus-within,#shutter:focus-visible,#strip button:focus-visible{outline:3px solid #fff;outline-offset:-5px}
 .pill:active,.btn:active{opacity:.85}
 .pill:disabled,.pill.off{opacity:.55}
+#torch[aria-pressed=true]{background:#fff;color:var(--ink)}
 .pill input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer;font-size:0}
 #topbar{position:absolute;inset:calc(var(--top) + 16px) 16px auto;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
-#name{font-size:22px;line-height:1.2;color:#fff;padding-bottom:4px;border-bottom:2px dashed #fff;filter:drop-shadow(0 0 3px #111418) drop-shadow(0 0 1px #111418)}#items:not(:empty){margin-top:12px}
+#name{font-size:22px;line-height:1.2;color:#fff;padding-bottom:4px;border-bottom:2px dashed #fff;filter:drop-shadow(0 0 3px #111418) drop-shadow(0 0 1px #111418)}#items:not(:empty){margin-top:12px;max-height:30dvh;overflow-y:auto}
 #items,#right{display:grid;gap:8px;justify-items:start}#right{justify-items:end;flex:none}
 #brand{margin-top:6px;display:flex;align-items:center;gap:10px}#brand svg{width:34px;height:34px;border-radius:8px}
 #left{display:grid;justify-items:start}#items .pill{max-width:100%;overflow:hidden}#items span{overflow:hidden;text-overflow:ellipsis}
@@ -65,12 +66,12 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 .sheet{position:absolute;inset:132px 0 0;background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -4px 16px #1114182e;display:flex;flex-direction:column;animation:up .28s cubic-bezier(.22,1,.36,1)}
 @keyframes up{from{transform:translateY(40%);opacity:0}}
 .sheet::before{content:"";flex:none;align-self:center;width:36px;height:5px;margin:8px 0 12px;border-radius:3px;background:#c3c8d0}
-.body{flex:1;overflow-y:auto;padding:0 20px 24px;overscroll-behavior:contain}
+.body{flex:1;overflow-y:auto;overflow-wrap:anywhere;padding:0 20px 24px;overscroll-behavior:contain}
 .foot{flex:none;display:flex;gap:12px;padding:12px 16px max(20px,calc(var(--bot) + 8px));border-top:1px solid var(--line)}.foot .btn{flex:1}.foot .btn.fit{flex:none}
 .thumbs{position:absolute;left:16px;top:calc(var(--top) + 52px);display:flex;gap:8px;right:16px;overflow:hidden}.thumbs img{width:64px;height:64px;flex:none}
-#closer{inset:auto 0 0}#closer .body{display:grid;gap:12px;justify-items:center;text-align:center}
+#closer{inset:auto 0 0;max-height:100%}#closer .body{display:grid;gap:12px;justify-items:center;text-align:center}
 #snap{width:80px;height:80px;border-color:#fff;background:var(--blue);box-shadow:0 0 0 3px var(--blue);margin:8px}
-#wait{inset:auto 0 0}
+#wait{inset:auto 0 0;max-height:100%}
 #steps li{display:flex;gap:12px;align-items:center;min-height:48px;border-bottom:1px solid var(--line)}
 .spin{width:20px;height:20px;flex:none;border:2.5px solid #c9d6f8;border-top-color:var(--blue);border-radius:50%;animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
 .dot{width:20px;height:20px;flex:none;border:2px solid #c3c8d0;border-radius:50%}
@@ -83,7 +84,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 .list .i{align-self:flex-start;margin-top:1px}
 .list b{flex:none;min-width:56px;font-variant-numeric:tabular-nums}
 .list dt{flex:none;width:96px;color:var(--soft)}.list div{align-items:baseline}
-.list a{overflow-wrap:anywhere}
+.list a,#saved a{display:inline-block;padding:12px 0;margin:-12px 0;overflow-wrap:anywhere}
 .field{display:flex;align-items:center;gap:8px;margin-top:20px;font-weight:700}
 .box{display:flex;align-items:center;margin-left:auto;width:224px;height:48px;border:1.5px solid var(--edge);border-radius:12px;padding-left:12px;background:#fff}
 .box:focus-within{outline:3px solid var(--blue);outline-offset:2px}
@@ -195,7 +196,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
       <div id="shopMsg" role="status"></div>
       <div id="shopOut"></div>
       <details id="mine" hidden><summary><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add a spot you know</summary><form id="mineForm"><label class="soft small" for="mineName">Name, as it appears on the map</label><div class="line"><input class="in" id="mineName" autocomplete="off" maxlength="80"><button class="btn">Add</button></div></form></details>
-      <p class="src" style="margin-top:8px"><a href="https://www.google.com/maps/search/?api=1&amp;query=second+hand+clothes" target="_blank" rel="noopener">See what's closest in Google Maps</a></p>
+      <p class="src" style="margin-top:8px"><a href="https://www.google.com/maps/search/?api=1&amp;query=second+hand+clothes" target="_blank" rel="noopener noreferrer">See what's closest in Google Maps</a></p>
     </div>
     <div class="foot"><button class="btn" type="button" id="shopsBack">Back to camera</button></div>
   </section>

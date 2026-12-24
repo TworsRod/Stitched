@@ -98,6 +98,9 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   t = await text('#result'); assert.equal(await text('#verdict'), 'Good price, if real'); assert(t.indexOf('Mallet') < t.indexOf('Horse logo') && t.indexOf('Mallet') < t.indexOf('Pay up to')); assert(t.includes('in the US') && t.includes("Claude's own estimate"));
   await reply({ text: '{"authenticity":"likely_fake","checks":[{"what":"Horse logo","result":"wrong","note":"Legs are merged"}],"summary":"Merged legs and a thick mallet"}' });
   await p.click('text=Get a second opinion'); await p.getByText('Merged legs and a thick mallet').waitFor(); assert.equal((await lastCall()).tier, 'complex'); assert.equal(await text('#verdict'), 'Looks fake');
+  // Odd values from Claude don't break the page, and a haggle line can't carry its own price
+  await reply(look({ authenticity: 'constructor', checks: [{ what: 'Odd', result: 'constructor', note: { toString: 1 } }], era: { toString: 1 }, query: '\ud800', haggle: { ...good.haggle, means: 'Pay {amount} and 500 more' } }), market({}));
+  await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.getByText("Can't tell if it's real").waitFor(); assert.equal(await p.locator('.offer').count(), 0);
   // Correcting the brand
   await reply(look({ item: 'Chaps jumper', authenticity: 'cannot_tell' }), market({})); await p.fill('#hint', 'Chaps'); await p.click('#fix button'); await p.getByText('Chaps jumper').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert((await p.evaluate(() => calls.at(-2).prompt)).includes('The shopper says it is: "Chaps"')); assert.equal(await p.getAttribute('#verdict', 'class'), 'big  ');
@@ -125,9 +128,10 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const s = (name, url, d) => ({ name, english: '', area: 'Sample district', good_for: 'Piles of jackets and denim', says: 'Local pages call it the cheapest place to dig.', when: 'Daily, 8am to 6pm', heads_up: 'Check for stains', sources: url ? [url] : [], ...d });
   const spots = (a, src, d) => ({ text: JSON.stringify({ country: 'Vietnam', currency: 'VND', spots: a, ...d }), sources: src.map(url => ({ url })) });
   const m1 = spots([s('Chợ Mẫu Không Link'), s('Chợ Mẫu A', 'https://blog.example/a?x=1')], ['https://blog.example/a']), s1 = spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x'), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x']);
-  await reply(m1, s1); await p.fill('#area', 'Hanoi'); await p.click('#shopForm button'); await p.getByText('Shop B').waitFor(); await shot('12-shops');
+  await reply(m1, spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x', { own: true, been: true, note: 'planted' }), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x'])); await p.fill('#area', 'Hanoi'); await p.click('#shopForm button'); await p.getByText('Shop B').waitFor(); await shot('12-shops');
   t = await text('#shopOut'); assert(t.indexOf('Chợ Mẫu A') < t.indexOf('Chợ Mẫu Không Link') && t.indexOf('Không Link') < t.indexOf('Shop B')); assert(!t.includes('MADE UP') && t.includes('Reddit r/VietNam') && t.includes('Prices are set to VND'));
   assert((await p.evaluate(() => calls.at(-2).prompt)).includes('chợ đồ cũ'));
+  assert(!t.includes('Been there') && !t.includes('Added by you')); assert.deepEqual(await p.locator('#shopOut .in').evaluateAll(a => a.map(i => i.value).filter(Boolean)), []);
   await p.locator('#shopOut .btn', { hasText: 'Mark as been' }).first().click(); await p.locator('#shopOut summary').first().click(); await p.locator('#shopOut .in').first().fill('Go early'); await p.locator('#shopOut .in').first().blur();
   await p.click('#mine summary'); await p.fill('#mineName', 'My market'); await p.click('#mineForm button'); assert((await text('#shopOut')).includes('Added by you')); await shot('13-shops-notes');
   await reply({ code: 'rate_limited' }, { code: 'rate_limited' }); await p.click('#shopForm button'); await p.locator('#shopMsg b').waitFor(); assert((await text('#shopOut')).includes('Shop B'));
@@ -141,6 +145,49 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.setViewportSize({ width: 390, height: 844 }); await p.evaluate(() => { localStorage.clear(); localStorage.noCam = 1; });
   await p.reload(); await p.getByText('No live camera here').waitFor(); await shot('15-no-camera');
   await p.setInputFiles('#native', { name: 'a.png', mimeType: 'image/png', buffer: await p.screenshot() }); await nPics(1); assert(await p.locator('#go').isEnabled());
+  // Faults fixed after v6: each of these failed before
+  await p.evaluate(() => localStorage.clear()); await p.reload(); await ready();
+  const cur = v => p.evaluate(v => { const c = document.querySelector('#cur'); c.value = v; c.onchange(); }, v);
+  await cur('VND'); await snap(1);
+  await reply(look({ authenticity: 'Likely fake', checks: [{ what: 'Mallet', result: 'Wrong', note: 'Merged legs' }] }), { hang: true }); await p.click('#go'); await p.locator('#result').waitFor();
+  assert.equal(await text('#verdict'), 'Looks fake'); assert.equal(await p.locator('#rest li.bad').count(), 1);
+  await p.fill('#hint', 'half typed'); await p.locator('#hint').blur(); await p.evaluate(r => release(r), market({})); await p.locator('#searching').waitFor({ state: 'hidden' }); assert.equal(await p.inputValue('#hint'), 'half typed');
+  await reply({ text: '{"checks":[{"what":"x","result":"ok"}]}' }); await p.click('text=Get a second opinion'); await p.getByText("The check didn't finish").waitFor(); assert.equal(await text('#verdict'), 'Looks fake');
+  assert.equal(await price('1tr2'), 'VND 1,200,000 (S$60)'); assert.equal(await price('150.000,00'), 'VND 150,000 (S$7.49)'); await price('350k');
+  // The shop price keeps its own currency, however the shopping currency moves
+  await p.click('#again'); await p.click('#toShops');
+  await reply(spots([s('Ameyoko', 'https://blog.example/t')], ['https://blog.example/t'], { currency: 'JPY', country: 'Japan' }), { text: '{"spots":[]}' });
+  await p.fill('#area', 'Tokyo'); await p.click('#shopForm button'); await p.getByText('Prices are set to JPY').waitFor(); await p.click('#shopsBack');
+  await p.click('#items button'); assert((await text('#read')).includes('VND 350,000'));
+  // ...and so does one read off a tag
+  await p.click('#again'); await snap(1); await reply(look({}), market({})); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert.equal(await p.inputValue('#cur'), 'VND'); assert((await text('#read')).includes('VND 350,000'));
+  await p.click('#again'); await cur('VND'); await snap(1); await reply(look({ shop_price: { amount: 5, currency: 'USD' } }), market({})); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' });
+  t = await text('#result'); assert.equal(await p.inputValue('#cur'), 'USD'); assert(t.includes('Usual here') && t.includes('được không chị?')); await cur('VND');
+  // Saved stays saved over a reload, so the Sheet doesn't get the row twice
+  await p.check('#bought'); await p.click('#save'); await p.getByText('Open the Sheet').waitFor(); assert(await p.locator('#bought').isDisabled());
+  await p.reload(); await ready(); await p.click('#items button'); assert(await p.locator('#save').isDisabled() && await p.isChecked('#bought'));
+  // A typo price isn't written to the Sheet
+  await p.click('#again'); await snap(1); await reply(look({ shop_price: { amount: 0 } }), { hang: true }); await p.click('#go'); await p.locator('#result').waitFor();
+  await p.reload(); await ready(); await p.click('#items button'); assert((await text('#lines')).includes("didn't finish")); // not "found no listing"
+  await cur('VND'); await price('350'); await p.click('#save'); await p.getByText('Open the Sheet').waitFor(); assert.deepEqual(await p.evaluate(() => rows.at(-1)[2].values[0].slice(3, 6)), ['', '', '']);
+  // Every gallery photo is in before the price can be asked for, and unanswered items aren't thrown away
+  await p.click('#again'); const png = await p.screenshot(), file = n => ({ name: n, mimeType: 'image/png', buffer: png });
+  await p.setInputFiles('#gallery', [file('a.png'), file('b.png'), file('c.png')]); await p.waitForFunction(() => !document.querySelector('#go').hidden && !document.querySelector('#go').disabled); assert.equal(await p.locator('#strip img').count(), 3);
+  await reply({ code: 'upstream_error' }); await p.click('#go'); await p.getByText("The check didn't finish").waitFor();
+  await p.click('#items button >> nth=0'); await p.click('#again');
+  for (let n = 0; n < 2; n++) { await snap(1); await reply(look({}), market({})); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.click('#again'); }
+  assert((await text('#items')).includes("Didn't finish"));
+  // Shops: your own spot survives a search, isn't doubled, a note being typed isn't lost and Find twice pays once
+  await p.click('#toShops'); await p.fill('#area', 'Tokyo'); await p.click('#mine summary'); await p.fill('#mineName', 'My stall'); await p.click('#mineForm button');
+  await p.locator('#shopOut li', { hasText: 'My stall' }).locator('text=Been there').click();
+  await p.click('#mine summary'); await p.fill('#mineName', 'my stall'); await p.click('#mineForm button'); assert.equal(await p.locator('#shopOut li', { hasText: /my stall/i }).count(), 1);
+  await p.locator('#shopOut li', { hasText: 'My stall' }).locator('text=Been there').click();
+  await reply({ hang: true }, { hang: true }); const before = await p.evaluate(() => calls.length); await p.click('#shopForm button'); await p.click('#shopForm button'); await p.waitForTimeout(100); assert.equal(await p.evaluate(() => calls.length), before + 2);
+  const box = p.locator('#shopOut li', { hasText: 'Ameyoko' }); await box.locator('summary').click(); await box.locator('.in').pressSequentially('Cash');
+  await p.evaluate(r => release(r), { text: '{"spots":[]}' }); await p.waitForTimeout(100); await p.keyboard.type(' only');
+  assert.equal(await box.locator('.in').inputValue(), 'Cash only'); assert((await text('#shopOut')).includes('My stall')); await p.click('#shopsBack');
+
   assert.deepEqual(errs, []);
   console.log('all checks passed'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

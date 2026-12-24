@@ -73,7 +73,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.waitForFunction(() => calls.at(-1).web); c = await lastCall(); assert.deepEqual([c.n, c.web], [0, true]);
   await p.evaluate(r => release(r), market({})); await p.locator('#searching').waitFor({ state: 'hidden' }); await shot('4-result');
   let t = await text('#result');
-  for (const s of ['VND 350,000 (S$17)', 'Sells second-hand in Singapore for about S$32 to S$58', 'Based on 1 sold price and 1 asking price', 'Read from your photo', 'Pay up to', 'VND 640,000', 'S$60', 'sold, carousell.sg', 'not photographed', '240,000 được không chị?']) assert(t.includes(s), s + '\n' + t);
+  for (const s of ['VND 350,000 (S$17)', 'Sells second-hand in Singapore for about S$32 to S$58', 'Based on 1 sold price and 1 asking price', 'Read from your photo', 'Pay up to', 'VND 640,000', 'S$60', 'sold, carousell.sg', 'not photographed', 'Not enough to judge', '240,000 được không chị?']) assert(t.includes(s), s + '\n' + t);
   assert(!t.includes('SWAPPED')); assert.equal(await p.locator('#result img').count(), 0);
   await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 420; }); await shot('5-result-more');
   await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 1e5; }); await shot('6-result-end');
@@ -93,14 +93,18 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await reply({ code: 'upstream_error' }); await p.click('#go'); await p.getByText("The check didn't finish").waitFor();
   await p.click('#items button'); assert.equal(await text('#verdict'), 'Good price');
   // Doubts and fakes: shown first, no verdict on what to do
-  await reply(look({ authenticity: 'some_doubts', checks: [...good.checks, { what: 'Mallet', result: 'doubt', note: 'Head looks lumpy, top left' }] }), market({ low_sgd: 60, high_sgd: 90, market: 'US', listings: [] }));
+  // A search with no used listing of the same item leaves the price alone
+  await reply(look({ labels_seen: true, authenticity: 'some_doubts', checks: [...good.checks, { what: 'Mallet', result: 'doubt', note: 'Head looks lumpy, top left' }] }), market({ low_sgd: 60, high_sgd: 90, market: 'US', listings: [{ ...listings[0], type: 'new' }] }));
   await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.getByText('Your call').waitFor(); await shot('8-doubts');
-  t = await text('#result'); assert.equal(await text('#verdict'), 'Good price, if real'); assert(t.indexOf('Mallet') < t.indexOf('Horse logo') && t.indexOf('Mallet') < t.indexOf('Pay up to')); assert(t.includes('in the US') && t.includes("Claude's own estimate"));
+  t = await text('#result'); assert.equal(await text('#verdict'), 'Good price, if real'); assert(t.indexOf('Mallet') < t.indexOf('Horse logo') && t.indexOf('Mallet') < t.indexOf('Pay up to')); assert(t.includes('S$30 to S$55') && !t.includes('S$60 to S$90') && t.includes("didn't change it"));
   await reply({ text: '{"authenticity":"likely_fake","checks":[{"what":"Horse logo","result":"wrong","note":"Legs are merged"}],"summary":"Merged legs and a thick mallet"}' });
   await p.click('text=Get a second opinion'); await p.getByText('Merged legs and a thick mallet').waitFor(); assert.equal((await lastCall()).tier, 'complex'); assert.equal(await text('#verdict'), 'Looks fake');
   // Odd values from Claude don't break the page, and a haggle line can't carry its own price
   await reply(look({ authenticity: 'constructor', checks: [{ what: 'Odd', result: 'constructor', note: { toString: 1 } }], era: { toString: 1 }, query: '\ud800', haggle: { ...good.haggle, means: 'Pay {amount} and 500 more' } }), market({}));
-  await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.getByText("Can't tell if it's real").waitFor(); assert.equal(await p.locator('.offer').count(), 0);
+  await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.getByText('Not enough to judge').waitFor(); assert.equal(await p.locator('.offer').count(), 0);
+  // With the label and care tag seen, a clean result still says so
+  await reply(look({ labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.getByText('No warning signs seen').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+
   // Correcting the brand
   await reply(look({ item: 'Chaps jumper', authenticity: 'cannot_tell' }), market({})); await p.fill('#hint', 'Chaps'); await p.click('#fix button'); await p.getByText('Chaps jumper').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert((await p.evaluate(() => calls.at(-2).prompt)).includes('The shopper says it is: "Chaps"')); assert.equal(await p.getAttribute('#verdict', 'class'), 'big  ');

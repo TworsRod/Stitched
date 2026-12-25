@@ -6,8 +6,12 @@ g = open('logo-guide.txt').read().strip()
 assert '</script' not in g.lower()
 head = open('head.html').read()
 if friends: head = head.replace(' Finds can be saved to a Google Sheet.', '')
-streets = '' if friends else '<script>\n' + ''.join(open(f).read() for f in sorted(glob.glob('maps/*.js'))) + '</script>\n'
-assert streets.count('</script') <= 1
+# Streets go in as inert JSON, one block a city, so the browser only reads a city when the map shows it
+def city(f):
+    data = open(f).read().split(' = ', 1)[1].rstrip().rstrip(';')
+    assert '</' not in data and '<!--' not in data
+    return f'<script type="application/json" id="streets-{os.path.basename(f)[:-3]}">{data}</script>\n'
+streets = '' if friends else ''.join(map(city, sorted(glob.glob('maps/*.js'))))
 o = head.replace('%%GUIDE%%', g) + streets + '<script>\n' + open('app.js').read().replace('/* Set-up */', open('map.js').read() + '/* Set-up */').replace('%%SHEET%%', ('' if friends else os.environ['STITCHED_SHEET'])) + '</script>\n</body>\n</html>\n'
 open('friends.html' if friends else 'index.html', 'w').write(o)
 print(len(o))

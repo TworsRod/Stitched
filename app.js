@@ -200,6 +200,7 @@ const finder = $('finder'), pen = finder.getContext('2d');
 let drawn = -1, drawnAt = 0;
 function paint(now) {
   requestAnimationFrame(paint);
+  if (mapUp) return; // the map covers the camera, and painting behind it makes dragging stutter
   const vw = video.videoWidth, vh = video.videoHeight, r = Math.min(devicePixelRatio, 2);
   const w = Math.round(finder.clientWidth * r), t = Math.round(finder.clientHeight * r);
   if (!vw || !vh || !w || !t) return;

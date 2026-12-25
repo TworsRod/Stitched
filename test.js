@@ -407,10 +407,10 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // The map: drawn streets, shops only fetched on a tap, filters, list, card and search
   await fresh(); await p.click('#toShops'); assert(await vis('#map') && !await vis('#shops'));
   assert.equal(await p.evaluate(() => (window.mapped || []).length), 0); // opening costs nothing
-  await p.fill('#mapFind', 'Singapore'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => window.MAPS?.singapore);
-  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert(await p.evaluate(k => !!window.MAPS[k], key)); }
-  await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => window.MAPS?.hcmc); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
-  await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => window.MAPS?.hanoi); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
+  await p.fill('#mapFind', 'Singapore'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©'));
+  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert(await p.evaluate(k => !!document.getElementById('streets-' + k), key)); }
+  await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
+  await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
   const place = (id, name, lat, lon, d) => ({ feature_id: id, name, latitude: lat, longitude: lon, address: 'Sample street, Hà Nội', rating: 4.9, review_count: 500, categories: ['Used clothing store'], business_status: 'operational', ...d });
   await p.evaluate(r => { window.places = { results: r, has_more: true, next_cursor: '20' }; }, [place('a', 'Thrift <img src=x onerror=alert(1)>', 21.031, 105.845), place('b', 'Chợ Mẫu', 21.02, 105.83, { rating: 4, categories: ['Clothing store'] }), place('c', 'Shut For Good', 21.03, 105.85, { business_status: 'permanently_closed' })]);
   await p.click('#mapArea'); await p.waitForSelector('.pin'); assert.equal(await p.locator('.pin').count(), 2); assert.equal(await text('#mapCount'), '2 shops nearby');
@@ -422,8 +422,11 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.click('#mapList button:has-text("Chợ Mẫu")'); assert((await text('#mapCard')).includes('Sample street')); assert((await p.getAttribute('#mapCard a', 'href')).startsWith('https://www.google.com/maps/search/'));
   await shot('22-map-card'); await p.click('#mapCard .x');
   // Dragging moves the map and doesn't open a pin
-  const pinAt = () => p.locator('.pin').first().boundingBox(); await p.waitForTimeout(200); const was = await pinAt();
-  await p.mouse.move(was.x + 17, was.y + 17); await p.mouse.down(); await p.mouse.move(was.x - 43, was.y + 17, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(200);
+  const pinAt = () => p.locator('.pin[aria-label^="Chợ Mẫu"]').boundingBox(); await p.waitForTimeout(200); const was = await pinAt();
+  await p.mouse.move(was.x + 17, was.y + 17); await p.mouse.down(); await p.mouse.move(was.x - 43, was.y + 17, { steps: 5 });
+  await p.waitForFunction(() => document.querySelector('#mapCanvas').style.transform.startsWith('translate(-')); // the drawn picture slides with the finger
+  await p.waitForFunction(() => !document.querySelector('#mapCanvas').style.transform); // and is drawn again once the finger rests
+  await p.mouse.up(); await p.waitForTimeout(200);
   assert(Math.abs((await pinAt()).x - (was.x - 60)) < 3); assert(!await vis('#mapCard'));
   await pinch(2); assert(await vis('#map'));
   await p.evaluate(() => { window.mapFail = 'server_not_connected'; }); await p.click('#mapArea'); await p.waitForFunction(() => document.querySelector('#mapSay').textContent.includes('Firecrawl connector'));

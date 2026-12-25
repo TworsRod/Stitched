@@ -49,30 +49,48 @@ function zoomAt(k, x, y) {
 const paths = new Map();
 function cityPaths(key) {
   if (paths.has(key)) return paths.get(key);
-  const m = window.MAPS?.[key];
-  if (!m) return null; // the friends' copy carries no streets
+  const data = $('streets-' + key);
+  if (!data) return null; // the friends' copy carries no streets
+  const m = JSON.parse(data.textContent); // read on first sight of a city, so the app doesn't pay for all of them at launch
   const [la, lo] = [PLACES[key][1], PLACES[key][2]], k = Math.cos(la * Math.PI / 180), X = x => (x - lo * 1e5) * k, Y = y => la * 1e5 - y;
   const path = (lines, shut) => { const p = new Path2D(); for (const l of lines) { let x = 0, y = 0; for (let i = 0; i < l.length; i += 2) { x += l[i]; y += l[i + 1]; p[i ? 'lineTo' : 'moveTo'](X(x), Y(y)); } if (shut) p.closePath(); } return p; };
   const out = {k, major:path(m.major), minor:path(m.minor), river:path(m.river), water:path(m.water, true), park:path(m.park, true), names:m.names};
   paths.set(key, out); return out;
 }
-let drawing = 0;
-function drawSoon() { if (!drawing && mapUp) drawing = requestAnimationFrame(() => { drawing = 0; drawMap(); }); }
+let drawing = 0, painted = null, settle = 0; // painted: where the camera was when the canvas was last drawn
+function drawSoon() { if (!drawing && mapUp) drawing = requestAnimationFrame(() => { drawing = 0; if (!slide()) drawMap(); }); }
 const onMap = () => Object.values(pins).filter(p => !hidden.has(p.k));
+const PAD = 160; // the canvas runs this far past each edge of the screen (head.html has it too)
+const inReach = (w, ht, m) => onMap().map(p => [p, ...toXY(p.la, p.lo, w, ht)]).filter(([, x, y]) => x > -m && x < w + m && y > -m && y < ht + m) // m: how far off screen still counts
+  .sort((a, b) => b[0].rc - a[0].rc);
+// Drawing every street is too slow to do on each frame of a drag, so move the finished picture and draw again once it rests.
+// False when the picture can't stand in: nothing drawn, another size, zoomed in far enough to blur, or its edge would show.
+function slide() {
+  const box = $('mapView'), w = box.clientWidth, ht = box.clientHeight;
+  if (!painted || painted.w !== w || painted.ht !== ht) return false;
+  const k = cam.s / painted.s, [x, y] = toXY(painted.lat, painted.lon, w, ht), dx = x - w / 2, dy = y - ht / 2;
+  if (k > 1.6 || (w / 2 + PAD) * k - Math.abs(dx) < w / 2 || (ht / 2 + PAD) * k - Math.abs(dy) < ht / 2) return false;
+  $('mapCanvas').style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
+  placePins(inReach(w, ht, 30));
+  clearTimeout(settle); settle = setTimeout(() => { painted = null; drawSoon(); }, 150);
+  return true;
+}
 function drawMap() {
   const box = $('mapView'), w = box.clientWidth, ht = box.clientHeight, c = $('mapCanvas'), dpr = Math.min(2, devicePixelRatio || 1);
   if (!w || !cam) return;
-  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(ht * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(ht * dpr); }
-  const g = c.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#f3f1ea'; g.fillRect(0, 0, w, ht);
-  const seen = {w:cam.lon - w / 2 / cam.s / stretch(), e:cam.lon + w / 2 / cam.s / stretch(), s:cam.lat - ht / 2 / cam.s, n:cam.lat + ht / 2 / cam.s};
+  const cw = Math.round((w + 2 * PAD) * dpr), ch = Math.round((ht + 2 * PAD) * dpr);
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  clearTimeout(settle); painted = {...cam, w, ht}; c.style.transform = '';
+  const g = c.getContext('2d'), base = () => g.setTransform(dpr, 0, 0, dpr, dpr * PAD, dpr * PAD); // (0, 0) is the screen's corner
+  base(); g.fillStyle = '#f3f1ea'; g.fillRect(-PAD, -PAD, w + 2 * PAD, ht + 2 * PAD);
+  const ex = (w / 2 + PAD) / cam.s / stretch(), ey = (ht / 2 + PAD) / cam.s, seen = {w:cam.lon - ex, e:cam.lon + ex, s:cam.lat - ey, n:cam.lat + ey};
   let drawn = false;
   for (const [key, [, la, lo, [s, west, n, east]]] of Object.entries(PLACES)) {
     if (seen.e < west || seen.w > east || seen.n < s || seen.s > n) continue;
     const p = cityPaths(key); if (!p) continue;
     drawn = true;
     const [x, y] = toXY(la, lo, w, ht), sx = cam.s * stretch() / p.k / 1e5, sy = cam.s / 1e5;
-    g.setTransform(dpr * sx, 0, 0, dpr * sy, dpr * x, dpr * y);
+    g.setTransform(dpr * sx, 0, 0, dpr * sy, dpr * (x + PAD), dpr * (y + PAD));
     g.lineCap = g.lineJoin = 'round';
     g.fillStyle = '#cde6bd'; g.fill(p.park, 'evenodd'); g.fillStyle = '#a9d3ee'; g.fill(p.water);
     const line = (path, color, px) => { g.strokeStyle = color; g.lineWidth = px / sy; g.stroke(path); };
@@ -82,9 +100,8 @@ function drawMap() {
   }
   $('mapNote').textContent = drawn ? 'Streets © OpenStreetMap' : 'No street drawing here yet. Shops still show.';
   // Pins, then the names that fit around them
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const at = onMap().map(p => [p, ...toXY(p.la, p.lo, w, ht)]).filter(([, x, y]) => x > -30 && x < w + 30 && y > -30 && y < ht + 30)
-    .sort((a, b) => b[0].rc - a[0].rc);
+  base();
+  const at = inReach(w, ht, PAD);
   const taken = [], clear = r => !taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
   const write = (text, x, y, font, color) => {
     g.font = font; const half = g.measureText(text).width / 2 + 3, r = [x - half, y - 8, x + half, y + 8];
@@ -94,9 +111,9 @@ function drawMap() {
   for (const [, x, y] of at) taken.push([x - 17, y - 17, x + 17, y + 17]);
   for (const [p, x, y] of at) write(p.n.length > 28 ? p.n.slice(0, 27) + '…' : p.n, x, y + 27, '700 12px system-ui', '#111418');
   for (const key of paths.keys()) for (const [name, lon, lat] of paths.get(key).names) {
-    const [x, y] = toXY(lat / 1e5, lon / 1e5, w, ht); if (x > 0 && x < w && y > 0 && y < ht && cam.s > 2500) write(name, x, y, '500 11px system-ui', '#6b7079');
+    const [x, y] = toXY(lat / 1e5, lon / 1e5, w, ht); if (x > -PAD && x < w + PAD && y > -PAD && y < ht + PAD && cam.s > 2500) write(name, x, y, '500 11px system-ui', '#6b7079');
   }
-  placePins(at);
+  placePins(inReach(w, ht, 30));
 }
 const pinEls = new Map();
 function placePins(at) {
@@ -130,7 +147,7 @@ function paintMap() {
   $('mapSay').hidden = !mapSay; $('mapSay').textContent = mapSay;
   $('mapArea').disabled = mapBusy; $('mapAreaT').textContent = mapBusy ? 'Searching…' : 'Search this area';
   $('mapMore').hidden = !nextPage || mapBusy;
-  drawSoon();
+  painted = null; drawSoon(); // pins or their names may have changed, so draw afresh
 }
 
 /* Searching. Only ever on a tap, as each one costs Firecrawl credits. */

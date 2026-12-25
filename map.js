@@ -9,7 +9,7 @@ const PLACES = {__proto__:null,
   kualalumpur:['Kuala Lumpur', 3.142, 101.695, [3.04, 101.57, 3.22, 101.76], ['kl', 'malaysia', 'petaling jaya', 'pj']],
   johorbahru:['Johor Bahru', 1.478, 103.755, [1.43, 103.68, 1.56, 103.82], ['johor', 'jb']],
   penang:['Penang', 5.414, 100.330, [5.36, 100.27, 5.45, 100.36], ['george town', 'georgetown']],
-  singapore:['Singapore', 1.305, 103.850, [1.26, 103.78, 1.36, 103.91], ['sg']],
+  singapore:['Singapore', 1.305, 103.850, [1.23, 103.60, 1.47, 104.04], ['sg']],
   tokyo:['Tokyo', 35.678, 139.735, [35.63, 139.68, 35.73, 139.79], ['東京']],
   osaka:['Osaka', 34.680, 135.500, [34.63, 135.45, 34.73, 135.55], ['大阪']],
   seoul:['Seoul', 37.550, 126.980, [37.49, 126.89, 37.60, 127.07], ['서울']]};
@@ -183,6 +183,7 @@ function shopCard(p) {
     p.about && h('p', {className:'small', textContent:p.about}), p.cats && h('p', {className:'soft small', textContent:p.cats}), h('p', {className:'small', textContent:p.a}),
     p.h && h('details', {className:'small'}, h('summary', {textContent:'Opening hours'}), ...DAYS.map((d, i) => p.h[i] && h('p', {textContent:`${d}: ${p.h[i]}`})),
       h('p', {className:'soft', textContent:'As listed when this shop was last searched.'})),
+    p.cats === undefined && h('p', {className:'soft small', textContent:'Saved before hours and phone were added. Search this area again to get them.'}),
     h('div', {className:'links'}, link(gmapsFor(p), 'Photos and reviews'), link('https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(`${p.n}, ${p.a}`), 'Directions'),
       site && link(p.web, site), /^\+\d{5,18}$/.test(p.tel) && h('a', {href:'tel:' + p.tel, textContent:p.phone || p.tel}))];
 }
@@ -287,16 +288,16 @@ let meter = null, noteTaps = 0, tappedAt = 0;
 function startMeter() {
   const box = h('pre', {id:'meter', style:'position:fixed;z-index:99;left:8px;top:30%;max-width:80%;margin:0;padding:8px 10px;border-radius:10px;background:#111418e6;color:#fff;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;pointer-events:none'});
   let last = 0, frame = 0, gap = 0, draws = 0, draw = 0, slowDraw = 0, tap = 0, slowTap = 0;
-  const show = () => box.textContent = [`longest freeze: ${Math.round(gap)} ms`, `last tap answered in: ${Math.round(tap)} ms (worst ${Math.round(slowTap)})`,
+  const show = () => box.textContent = [`longest freeze: ${Math.round(gap)} ms`, `last touch answered in: ${Math.round(tap)} ms (worst ${Math.round(slowTap)})`,
     `map redraws: ${draws}, last ${Math.round(draw)} ms (worst ${Math.round(slowDraw)})`, `shops kept: ${Object.keys(pins).length}, pins on screen: ${pinEls.size}`, `screen: ${innerWidth}x${innerHeight} @${devicePixelRatio}`].join('\n');
   const watch = now => { if (last && !document.hidden) gap = Math.max(gap, now - last); last = now; frame = requestAnimationFrame(watch); };
   // From the finger lifting to the next picture on screen after the app has answered it
   const tapped = e => { const t = e.timeStamp; requestAnimationFrame(() => setTimeout(() => { tap = performance.now() - t; slowTap = Math.max(slowTap, tap); })); };
-  addEventListener('click', tapped, true); frame = requestAnimationFrame(watch);
+  addEventListener('pointerup', tapped, true); frame = requestAnimationFrame(watch);
   const timer = setInterval(show, 500);
   document.body.append(box); show();
   return {drew:ms => { draws++; draw = ms; slowDraw = Math.max(slowDraw, ms); },
-    stop:() => { clearInterval(timer); cancelAnimationFrame(frame); removeEventListener('click', tapped, true); box.remove(); }};
+    stop:() => { clearInterval(timer); cancelAnimationFrame(frame); removeEventListener('pointerup', tapped, true); box.remove(); }};
 }
 $('mapNote').onclick = () => {
   noteTaps = Date.now() - tappedAt < 800 ? noteTaps + 1 : 1; tappedAt = Date.now();

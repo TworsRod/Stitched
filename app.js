@@ -282,6 +282,8 @@ const label = t => t.ctl && !t.res ? 'Pricing' : t.msg && !(t === it && t.res) ?
 const shown = new WeakSet(), fresh = x => shown.has(x) ? '' : (shown.add(x), ' new');
 function sync() {
   const n = it.photos.length, live = !!stream, bad = it.photos.some(p => p.bad), busy = running();
+  // The map covers the camera, so switch it off there. Disabling keeps the permission; stopping it would make iPhone ask again.
+  stream?.getVideoTracks().forEach(t => { t.enabled = view !== 'map'; });
   video.hidden = $('finder').hidden = !live; $('nocam').hidden = live || opening || !native || !!n || !!it.msg; // the card would sit under the photos
   $('flip').hidden = !live; $('flip').disabled = opening;
   $('torch').hidden = !live || !torchable(); $('torch').setAttribute('aria-pressed', lit); $('torch').lastElementChild.textContent = 'Light';
@@ -336,6 +338,7 @@ function go(name) {
   if (name === 'finds') loadFinds();
   if (!native) openCamera();
   sync();
+  if (was === 'map' && lit && stream) tune().catch(() => {}); // switching the camera off puts its light out
   if (name !== 'camera') { const s = $(name); s.querySelector('.body').scrollTop = 0; s.querySelector('h1').focus({preventScroll:true}); }
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && view !== 'camera') go('camera'); });

@@ -436,6 +436,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.waitForTimeout(400); await thrice(); const redraws = async () => (await text('#meter')).match(/map redraws: (\d+)/)[1];
   await p.waitForTimeout(600); const drawsWas = await redraws();
   await p.click('#mapCount'); await p.click('#mapList button:has-text("Chợ Mẫu")'); await p.click('#mapCard .x'); await p.waitForTimeout(700); assert.equal(await redraws(), drawsWas);
+  assert(!/answered in: 0 ms \(worst 0\)/.test(await text('#meter')));
   await shot('23-meter'); await thrice(); assert.equal(await p.locator('#meter').count(), 0);
   // Dragging moves the map and doesn't open a pin
   const pinAt = () => p.locator('.pin[aria-label^="Chợ Mẫu"]').boundingBox(); await p.waitForTimeout(200); const was = await pinAt();
@@ -447,7 +448,10 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await pinch(2); assert(await vis('#map'));
   await p.evaluate(() => { window.mapFail = 'server_not_connected'; }); await p.click('#mapArea'); await p.waitForFunction(() => document.querySelector('#mapSay').textContent.includes('Firecrawl connector'));
   await p.reload(); await ready(); await p.click('#toShops'); await p.waitForSelector('.pin'); // shops loaded before are kept
-  await p.click('#mapBack'); assert(!await vis('#map'));
+  // The camera is off behind the map and back on leaving, without asking for it again
+  const cam = () => p.evaluate(() => [document.querySelector('#video').srcObject.getVideoTracks()[0].enabled, asked.length]);
+  await ready().catch(() => {}); const [onMapCam, asks] = await cam(); assert.equal(onMapCam, false);
+  await p.click('#mapBack'); assert(!await vis('#map')); assert.deepEqual(await cam(), [true, asks]);
   await p.goto('file://' + path.resolve(__dirname, 'friends.html')); await ready(); assert(!await vis('#toFinds')); await p.click('#toShops'); assert(await vis('#shops') && !await vis('#map') && !await vis('#toMap')); await p.click('#shopsBack');
   // The photo hint closes for good; messages that need you still show
   assert((await text('#tip')).includes('Snap the whole thing')); await p.click('#tip .x'); assert(!await vis('#tip'));

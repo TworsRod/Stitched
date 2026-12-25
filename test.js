@@ -16,6 +16,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
     const tabs = () => JSON.parse(sessionStorage.tabs || '{"Finds":[["Date"]],"Recent":[["When"]]}');
     window.tabs = tabs;
     const mcp = { callTool: async (...a) => {
+      if (a[0] === 'Firecrawl') { (window.fired ||= []).push(a[2].query); if (window.fireFail) throw { code: 'tool_error' }; return { payload: { data: { web: window.fire || [] } } }; }
       rows.push(a); if (window.sheetFail) throw { code: window.sheetFail };
       const [, tool, { range, values }] = a, [, tab, col, n] = range.match(/^(\w+)!([A-Z])(\d*)/), all = tabs();
       if (tool === 'get_values') return { payload: { range, values: n && range.includes(':') && n > 1 ? [all[tab][n - 1] || []] : all[tab] } };
@@ -106,6 +107,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
 
   // Close-up request, then a rough price, then the searched price
   await p.selectOption('#cur', 'VND', { force: true }).catch(() => {}); await p.evaluate(() => { const c = document.querySelector('#cur'); c.value = 'VND'; c.onchange(); });
+  await p.evaluate(() => { window.fire = [{ url: 'https://fire.example/rl', title: 'RL used', description: 'S$40 lightly used' }, { url: 'javascript:alert(1)', title: 'BAD' }]; });
   await reply(ask); await p.click('#go'); await p.getByText('Get closer to the horse logo').waitFor(); await shot('2-closer');
   let c = await lastCall(); assert.deepEqual([c.n, c.web], [3, false]); assert(c.prompt.includes('Good pony') && c.prompt.includes('a country that uses VND'));
   assert.equal(await text('#closerGo'), "I can't, price it anyway");
@@ -117,6 +119,8 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.waitForFunction(() => calls.at(-1).web); c = await lastCall(); assert.deepEqual([c.n, c.web], [0, true]);
   await p.evaluate(r => release(r), market({})); await p.locator('#searching').waitFor({ state: 'hidden' }); await shot('4-result');
   let t = await text('#result');
+  // Firecrawl's results reach the price prompt as data, web links only
+  c = await lastCall(); assert(c.prompt.includes('https://fire.example/rl') && !c.prompt.includes('javascript:alert') && t.includes('Also searched with Firecrawl'));
   for (const s of ['VND 350,000 (S$17)', 'Buy at S$17, sells second-hand in Singapore for about S$32 to S$58', 'Based on 1 sold price and 1 asking price', 'Read from your photo', 'Pay up to', 'VND 640,000', 'S$60', 'sold, carousell.sg', 'not photographed', 'Not enough to judge', '240,000 được không chị?']) assert(t.includes(s), s + '\n' + t);
   assert(!t.includes('SWAPPED')); assert.equal(await p.locator('#result img').count(), 0);
   await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 420; }); await shot('5-result-more');
@@ -180,11 +184,15 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.click('#toShops'); assert.equal(await p.getAttribute('#area', 'placeholder'), null);
   const s = (name, url, d) => ({ name, english: '', area: 'Sample district', good_for: 'Piles of jackets and denim', says: 'Local pages call it the cheapest place to dig.', when: 'Daily, 8am to 6pm', heads_up: 'Check for stains', sources: url ? [url] : [], ...d });
   const spots = (a, src, d) => ({ text: JSON.stringify({ country: 'Vietnam', currency: 'VND', spots: a, ...d }), sources: src.map(url => ({ url })) });
-  const m1 = spots([s('Chợ Mẫu Không Link'), s('Chợ Mẫu A', 'https://blog.example/a?x=1')], ['https://blog.example/a']), s1 = spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x'), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x']);
+  const m1 = spots([s('Chợ Mẫu Không Link'), s('Chợ Mẫu A', 'https://blog.example/a?x=1'), s('Chợ Fire', 'https://fire.example/rl')], ['https://blog.example/a']), s1 = spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x'), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x']);
   const sure = (name, d) => ({ text: JSON.stringify({ sure: true, places: [{ name, country: 'Vietnam', level: 'city' }], ...d }) });
+  await p.evaluate(() => { window.fire = [{ url: 'https://fire.example/rl', title: 'Cho Fire', description: 'second hand clothes' }]; });
   await reply(sure('Hanoi'), m1, spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x', { own: true, been: true, note: 'planted' }), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x'])); await p.fill('#area', 'Hanoi'); await p.click('#shopForm button'); await p.getByText('Shop B').waitFor(); await shot('12-shops');
   t = await text('#shopOut'); assert(t.indexOf('Chợ Mẫu A') < t.indexOf('Chợ Mẫu Không Link') && t.indexOf('Không Link') < t.indexOf('Shop B')); assert(!t.includes('MADE UP') && t.includes('Reddit r/VietNam') && t.includes('Prices are set to VND'));
   assert((await p.evaluate(() => calls.at(-2).prompt)).includes('chợ đồ cũ'));
+  // A page only Firecrawl found still counts as a source, and one Firecrawl search serves both passes
+  assert(t.includes('fire.example') && t.includes('Also searched with Firecrawl')); assert.equal(await p.evaluate(() => fired.filter(q => q === 'chợ đồ si hàng thùng Hanoi, Vietnam').length), 1);
+  await p.evaluate(() => { window.fireFail = true; }); // from here Firecrawl is down, and everything else carries on
   assert(!t.includes('Been there') && !t.includes('Added by you')); assert.deepEqual(await p.locator('#shopOut .in').evaluateAll(a => a.map(i => i.value).filter(Boolean)), []);
   await p.locator('#shopOut .btn', { hasText: 'Mark as been' }).first().click(); await p.locator('#shopOut summary').first().click(); await p.locator('#shopOut .in').first().fill('Go early'); await p.locator('#shopOut .in').first().blur();
   await p.click('#mine summary'); await p.fill('#mineName', 'My market'); await p.click('#mineForm button'); assert((await text('#shopOut')).includes('Added by you')); await shot('13-shops-notes');
@@ -345,7 +353,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await reply({ text: '{}' }); await p.click('#go'); await p.locator('#tip.err').waitFor();
   await reply(look({}), market({})); await p.click('#go'); await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert(!await vis('#keep') && !(await text('#result')).includes('Google')); await shot('20-friends');
-  assert.equal(await p.evaluate(() => rows.length), 0);
+  assert.equal(await p.evaluate(() => rows.length), 0); assert.equal(await p.evaluate(() => window.fired?.length || 0), 0);
 
   assert.deepEqual(errs, []);
   console.log('all checks passed'); await b.close();

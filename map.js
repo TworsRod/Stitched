@@ -137,10 +137,11 @@ function drawTile(s, ref, i, j) {
 const drop = layer => { for (const c of layer.tiles.values()) if (c) c.width = 0; layer.el.remove(); }; // Safari frees a canvas's memory only when it's emptied
 /* Some city centres also have ready-made detailed pictures (tiles/, drawn by detail/make.js). The phone only slides
    them, so the extra detail costs it nothing to draw. Each row: box (south, west, north, east) and zoom levels, as in detail/areas.json. */
+// shortcut: the artifact holds 512 files, so 511 pictures at most; join pictures together before adding places
 const DETAIL = {px:512, areas:[
   [[1.270, 103.815, 1.325, 103.880], [16000, 40000, 100000]], // Singapore
-  [[3.080, 101.595, 3.180, 101.730], [16000, 48000]], // Kuala Lumpur and Petaling Jaya
-  [[1.455, 103.735, 1.515, 103.800], [16000, 48000]], // Johor Bahru
+  [[3.080, 101.595, 3.178, 101.720], [16000, 48000]], // Kuala Lumpur and Petaling Jaya
+  [[1.455, 103.735, 1.514, 103.800], [16000, 48000]], // Johor Bahru
   [[5.390, 100.290, 5.445, 100.345], [16000, 48000]], // George Town, Penang
   [[4.575, 101.060, 4.625, 101.110], [16000, 48000]], // Ipoh
   [[2.170, 102.225, 2.220, 102.275], [16000, 48000]]]}; // Melaka

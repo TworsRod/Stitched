@@ -204,10 +204,12 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
       <h2>Your sizes</h2>
       <label class="soft small" for="sizes">Used to say if a piece should fit. Kept only in this browser and sent to Claude with the photos.</label>
       <div class="line"><input class="in" id="sizes" autocomplete="off" maxlength="160"></div>
+      <div id="keep">
       <h2>Save this find</h2>
       <label class="chk"><input type="checkbox" id="bought">I bought it</label>
       <div class="field" id="paidRow" style="margin:0 0 12px" hidden><label for="paid">I paid</label><span class="box"><input id="paid" inputmode="decimal" autocomplete="off"><span id="paidCur"></span></span></div>
       <button class="btn wide" type="button" id="save">Save to my Google Sheet</button><p class="small" id="saved" role="status" style="margin-top:8px"></p>
+      </div>
       <p class="soft small" style="margin-top:20px" id="foot"></p>
     </div>
     <div class="foot"><button class="btn main" type="button" id="again">Price another item</button><button class="btn fit" type="button" id="more">Add a photo</button></div>

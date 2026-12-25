@@ -714,7 +714,7 @@ $('save').onclick = async () => {
 };
 
 /* Recent finds: every priced item gets a row in the Recent tab, updated as its price changes */
-let noLog = false;
+let noLog = !SHEET;
 // shortcut: a row that fails to send is retried only while the item is still open, queue them if signal proves patchy
 function log(t) {
   const res = t.res; if (!res || res.searching || noLog) return;
@@ -897,6 +897,8 @@ function paintFinds() {
 }
 $('toFinds').onclick = () => go('finds'); $('findsBack').onclick = () => go('camera');
 $('sheetLink').href = SHEET_URL;
+// The friends' copy is built with no Sheet, so it offers no saving
+if (!SHEET) $('keep').hidden = $('toFinds').hidden = true;
 
 /* Currency and converter */
 function showConv(on) {

@@ -250,6 +250,14 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await q.goto(page); assert.equal(await q.innerText('#curBtn'), 'VND');
   await q.evaluate(() => { const c = document.querySelector('#camCur'); c.value = 'USD'; c.onchange({ target: c }); }); await q.reload(); assert.equal(await q.innerText('#curBtn'), 'USD'); await vn.close();
 
+  // The friends' copy prices things, offers no saving and never touches a Sheet
+  require('child_process').execSync('python3 build.py friends', { cwd: __dirname });
+  await p.setViewportSize({ width: 390, height: 844 }); await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await p.goto('file://' + path.resolve(__dirname, 'friends.html')); await ready(); assert(!await vis('#toFinds'));
+  await snap(1); await reply(look({}), market({})); await p.click('#go'); await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert(!await vis('#keep') && !(await text('#result')).includes('Google')); await shot('20-friends');
+  assert.equal(await p.evaluate(() => rows.length), 0);
+
   assert.deepEqual(errs, []);
   console.log('all checks passed'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

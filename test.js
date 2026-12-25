@@ -420,12 +420,17 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await fresh(); await p.click('#toShops'); assert(await vis('#map') && !await vis('#shops'));
   assert.equal(await p.evaluate(() => (window.mapped || []).length), 0); // opening costs nothing
   await p.fill('#mapFind', 'Singapore'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©'));
-  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert(await p.evaluate(k => !!document.getElementById('streets-' + k), key)); }
+  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang'], ['Ipoh', 'ipoh'], ['malacca', 'melaka']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert(await p.evaluate(k => !!document.getElementById('streets-' + k), key)); }
   // Central Singapore gets the detailed pictures: every one asked for exists, and nothing is drawn under them
   await p.evaluate(() => { localStorage.mapView = '{"lat":1.2995,"lon":103.855,"s":40000}'; }); await p.reload(); await ready(); await p.click('#toShops');
   await p.waitForFunction(() => [...document.querySelectorAll('#mapDetail img')].some(i => i.naturalWidth) && !document.querySelector('.mapLayer canvas'));
   assert.equal(await p.evaluate(() => [...document.querySelectorAll('#mapDetail img')].filter(i => i.complete && !i.naturalWidth).length), 0); assert((await text('#mapNote')).includes('Overture'));
   await shot('22-detail');
+  for (const v of ['{"lat":3.147,"lon":101.708,"s":40000}', '{"lat":1.485,"lon":103.767,"s":20000}', '{"lat":5.415,"lon":100.335,"s":60000}', '{"lat":4.598,"lon":101.08,"s":40000}', '{"lat":2.195,"lon":102.249,"s":100000}']) {
+    await p.evaluate(v => { localStorage.mapView = v; }, v); await p.reload(); await ready(); await p.click('#toShops');
+    await p.waitForFunction(() => { const i = [...document.querySelectorAll('#mapDetail img')]; return i.some(x => x.naturalWidth) && i.every(x => x.complete) && !document.querySelector('.mapLayer canvas'); });
+    assert.equal(await p.evaluate(() => [...document.querySelectorAll('#mapDetail img')].filter(i => !i.naturalWidth).length), 0, v); await shot('22-detail-' + JSON.parse(v).lat);
+  }
   await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
   await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
   const place = (id, name, lat, lon, d) => ({ feature_id: id, name, latitude: lat, longitude: lon, address: 'Sample street, Hà Nội', rating: 4.9, review_count: 500, categories: ['Used clothing store'], business_status: 'operational', ...d });

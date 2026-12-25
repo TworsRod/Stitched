@@ -1,6 +1,6 @@
 // drawMap(ctx, W, H, cam): detailed streets. cam = {lat, lon, s: css px per degree}
 window.drawMap = (D, c, W, H, cam, names) => { // names: a list to fill with where each name goes, drawing nothing
-  const X = lon => W / 2 + (lon - cam.lon) * cam.s, Y = lat => H / 2 - (lat - cam.lat) * cam.s;
+  const X = lon => W / 2 + (lon - cam.lon) * cam.s * (cam.str || 1), Y = lat => H / 2 - (lat - cam.lat) * cam.s;
   const mpp = 111320 / cam.s, z = mpp < 3 ? 2 : mpp < 8 ? 1 : 0; // 2 = street level
   const polys = g => g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
   const lines = g => g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
@@ -14,7 +14,7 @@ window.drawMap = (D, c, W, H, cam, names) => { // names: a list to fill with whe
   fill(D.land_use.filter(f => /school|universit|college|hospital/.test(f.c + f.s)), '#ece7f1');
   fill(D.land_use.filter(f => /park|recreation|golf|cemetery|garden|horticult|protected/.test(f.c + f.s)), '#cfe8c2');
   fill(D.land.filter(f => /forest|grass|wood|shrub|meadow/.test(f.c + f.s)), '#cfe8c2');
-  fill(D.water, '#aad3f0');
+  fill(D.water.filter(f => f.s !== 'physical'), '#aad3f0'); // a "physical" shape is a named stretch of sea, drawn right over its islands
   c.strokeStyle = '#aad3f0'; for (const f of D.water) for (const l of lines(f.g)) { c.lineWidth = f.s === 'river' ? 6 : 2; c.beginPath(); path(l); c.stroke(); }
   if (z) fill(D.building, '#e4ded3', z > 1 ? '#d3cbbd' : null);
   const k = z > 1 ? Math.min(2.4, 3 / mpp + .4) : z ? .75 : .45;

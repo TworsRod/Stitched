@@ -131,17 +131,34 @@ const torchable = () => !!caps().torch;
 // iPhones with an ultra-wide lens usually report zoom from 0.5 on the back camera. Some only list the lens as a separate camera.
 const minZoom = () => { const z = caps().zoom; return z?.min < 1 ? z.min : 0; };
 const hasWide = () => minZoom() || (facing === 'environment' && wideDevice ? .5 : 0);
-const realTwo = () => caps().zoom?.max >= 2;
+const reach = () => caps().zoom?.max || 1; // how far the camera can zoom by itself
+const maxZoom = () => Math.min(5, Math.max(reach(), 3));
+const crop = () => Math.max(1, zoom / reach()); // the rest comes from cropping the middle of the picture
 const size = {width:{ideal:2560}, height:{ideal:1440}};
 // applyConstraints replaces everything asked for before, so send the size, zoom and light together or the framing changes.
 function tune() {
-  const set = {...(caps().zoom && {zoom:zoom < 1 ? minZoom() || 1 : zoom === 2 && realTwo() ? 2 : 1}), ...(torchable() && {torch:lit})};
+  const set = {...(caps().zoom && {zoom:zoom >= 1 ? Math.min(zoom, reach()) : minZoom() ? Math.max(zoom, minZoom()) : 1}), ...(torchable() && {torch:lit})};
   return stream.getVideoTracks()[0].applyConstraints({...size, advanced:[set]});
 }
+let tuning = null, again = false;
 async function setZoom() {
-  if (caps().zoom) await tune().catch(() => {});
-  // Without a zoom the page can set, 2x crops the middle of the picture
-  video.style.transform = $('finder').style.transform = [facing === 'user' && 'scaleX(-1)', zoom === 2 && !realTwo() && 'scale(2)'].filter(Boolean).join(' ');
+  video.style.transform = $('finder').style.transform = [facing === 'user' && 'scaleX(-1)', crop() > 1 && `scale(${crop()})`].filter(Boolean).join(' ');
+  if (!caps().zoom) return;
+  if (tuning === stream) return void (again = true); // a pinch asks faster than the camera answers: send only the latest
+  const s = tuning = stream;
+  do { again = false; await tune().catch(() => {}); } while (again && s === stream);
+  if (tuning === s) tuning = null;
+}
+function paintZoom() {
+  const w = stream && !opening ? hasWide() : 0, on = zoom < 1 ? 'z05' : zoom < 2 ? 'z1' : 'z2';
+  $('z05').hidden = !w;
+  // The lit button says how far in you are
+  for (const [id, z] of [['z05', w || .5], ['z1', 1], ['z2', 2]]) { $(id).setAttribute('aria-pressed', id === on); $(id).textContent = Math.round((id === on ? zoom : z) * 10) / 10 + 'x'; }
+}
+async function pickZoom(z) {
+  if (z === zoom || opening) return;
+  zoom = z; paintZoom();
+  if (!minZoom() && (z < 1) !== onWide) await openCamera(true); else await setZoom();
 }
 async function findWide() {
   try {
@@ -192,11 +209,27 @@ function closeCamera() { stream?.getTracks().forEach(t => t.stop()); stream = nu
 video.onloadeddata = () => sync();
 $('open').onclick = () => openCamera();
 $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; zoom = 1; openCamera(true); };
-for (const [id, z] of [['z05', .5], ['z1', 1], ['z2', 2]]) $(id).onclick = async () => {
-  if (z === zoom || opening) return;
-  zoom = z; sync();
-  if (!minZoom() && (z < 1) !== onWide) openCamera(true); else await setZoom();
-};
+$('z05').onclick = () => pickZoom(hasWide()); $('z1').onclick = () => pickZoom(1); $('z2').onclick = () => pickZoom(2);
+
+/* Pinch to zoom */
+let pinch = null;
+const spread = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+const within = (z, low) => Math.round(Math.min(maxZoom(), Math.max(low, z)) * 10) / 10;
+$('cam').addEventListener('touchstart', e => { if (e.touches.length === 2 && stream && !opening && facing !== 'user') pinch = {d:spread(e.touches) || 1, z:zoom, want:zoom}; }, {passive:true});
+$('cam').addEventListener('touchmove', e => {
+  if (!pinch || e.touches.length < 2) return;
+  e.preventDefault(); // or Safari zooms the whole page
+  pinch.want = pinch.z * spread(e.touches) / pinch.d;
+  if (onWide) return; // here 0.5x is a separate camera: swap when the fingers lift
+  const z = within(pinch.want, minZoom() || 1);
+  if (z !== zoom) { zoom = z; paintZoom(); setZoom(); }
+}, {passive:false});
+$('cam').addEventListener('touchend', e => {
+  if (!pinch || e.touches.length > 1) return;
+  const {want} = pinch; pinch = null;
+  if (!minZoom() && wideDevice && (want < .8) !== onWide) pickZoom(want < .8 ? .5 : within(want, 1));
+});
+$('cam').addEventListener('touchcancel', () => { pinch = null; });
 $('torch').onclick = async () => {
   lit = !lit;
   try { await tune(); } catch { lit = false; }
@@ -205,7 +238,7 @@ $('torch').onclick = async () => {
 async function shoot() {
   it.msg = null;
   if (!stream) return $('native').click();
-  const f = zoom === 2 && !realTwo() ? 2 : 1, w = video.videoWidth / f, t = video.videoHeight / f, c = h('canvas', {width:w, height:t});
+  const f = crop(), w = video.videoWidth / f, t = video.videoHeight / f, c = h('canvas', {width:w, height:t});
   c.getContext('2d').drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - t) / 2, w, t, 0, 0, w, t);
   $('flash').className = ''; void $('flash').offsetWidth; $('flash').className = 'on';
   await addBlob(new Promise(r => c.toBlob(r, 'image/jpeg', .95)));
@@ -241,8 +274,7 @@ function sync() {
   $('flip').hidden = !live; $('flip').disabled = opening;
   $('torch').hidden = !live || !torchable(); $('torch').setAttribute('aria-pressed', lit); $('torch').lastElementChild.textContent = 'Light';
   $('zoom').hidden = !live || opening || facing === 'user';
-  const w = live && !opening ? hasWide() : 0; $('z05').hidden = !w; if (w) $('z05').textContent = Math.round(w * 10) / 10 + 'x';
-  for (const [id, on] of [['z05', zoom < 1], ['z1', zoom === 1], ['z2', zoom === 2]]) $(id).setAttribute('aria-pressed', on);
+  paintZoom();
   $('shutter').disabled = $('snap').disabled = !!it.ctl || full() || (live && !video.videoWidth) || (!live && !native);
   $('gallery').disabled = !!it.ctl || full(); $('galleryBtn').classList.toggle('off', $('gallery').disabled);
   $('strip').replaceChildren(...it.photos.map((p, i) => {
@@ -297,21 +329,26 @@ function nextItem() { park(); it = newItem(); go('camera'); $('shutter').focus({
 /* Swipe a sheet down to put it away. It follows the finger, and only from the top of its list, so scrolling still works. */
 const PUT_AWAY = {closer:() => $('closerBack').click(), wait:nextItem, result:nextItem, shops:() => go('camera'), finds:() => go('camera')};
 for (const [name, away] of Object.entries(PUT_AWAY)) {
-  const s = $(name), body = s.querySelector('.body'); let from = null, by = 0;
+  const s = $(name), body = s.querySelector('.body'); let from = null, by = 0, at = 0;
   const rest = () => { from = null; by = 0; s.style.transform = s.style.transition = ''; };
   const settle = () => { from = null; by = 0; s.style.transition = 'transform .2s ease-out'; s.style.transform = ''; };
   s.addEventListener('touchstart', e => {
     rest();
-    if (e.touches.length === 1 && !e.target.closest('input,select,textarea') && (!body.contains(e.target) || body.scrollTop <= 0)) from = e.touches[0];
+    const typing = e.target === document.activeElement && e.target.matches('input,textarea'); // a drag there moves the cursor
+    if (e.touches.length === 1 && !typing && (!body.contains(e.target) || body.scrollTop <= 1)) { from = e.touches[0]; at = e.timeStamp; }
   }, {passive:true});
   s.addEventListener('touchmove', e => {
     if (!from) return;
     const x = e.touches[0].clientX - from.clientX, y = e.touches[0].clientY - from.clientY;
-    if (!by) { if (!x && !y) return; if (y <= 0 || Math.abs(x) > y) return void (from = null); } // scrolling or sideways
+    if (!by) {
+      // A real finger wobbles as it lands, so wait 10px before judging. Hold the page still meanwhile, or iPhone takes the drag for itself.
+      if (Math.hypot(x, y) < 10) return void (y >= 0 && e.preventDefault());
+      if (y <= 0 || Math.abs(x) > y) return void (from = null); // scrolling or sideways
+    }
     by = Math.max(1, y); e.preventDefault(); s.style.transition = 'none'; s.style.transform = `translateY(${by}px)`;
   }, {passive:false});
-  s.addEventListener('touchend', () => {
-    if (by <= 90) return settle();
+  s.addEventListener('touchend', e => {
+    if (by <= 90 && !(by > 30 && by > (e.timeStamp - at) / 2)) return settle(); // far enough, or a quick flick
     from = null; by = 0; s.style.transition = 'transform .18s ease-in'; s.style.transform = 'translateY(100%)';
     setTimeout(() => { rest(); if (view === name) away(); }, 180); // the price may have arrived meanwhile: then stay
   });

@@ -43,11 +43,19 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const snap = async n => { await ready(); await p.click('#shutter'); await nPics(n); };
   // A finger dragging down the screen, starting at the middle of an element
   const touch = await p.context().newCDPSession(p);
-  const swipe = async (s, dy) => {
+  const swipe = async (s, dy, pace = 30) => { // pace: how long the finger rests between moves, in ms
     await p.waitForTimeout(350); const r = await p.locator(s).boundingBox(), x = r.x + r.width / 2, y = r.y + Math.min(r.height / 2, 10);
     const send = (type, at) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: at }] });
-    await send('touchStart', y); for (let i = 1; i <= 6; i++) await send('touchMove', y + dy * i / 6); await send('touchEnd'); await p.waitForTimeout(350);
+    await send('touchStart', y); for (let i = 1; i <= 6; i++) { await p.waitForTimeout(pace); await send('touchMove', y + dy * i / 6); } await send('touchEnd'); await p.waitForTimeout(350);
   };
+
+  // Two fingers moving apart (k > 1) or together
+  const pinch = async k => {
+    await p.waitForTimeout(100);
+    const send = (type, d) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: d ? [{ x: 195 - d, y: 400, id: 0 }, { x: 195 + d, y: 400, id: 1 }] : [] });
+    await send('touchStart', 40); for (let i = 1; i <= 4; i++) await send('touchMove', 40 * (1 + (k - 1) * i / 4)); await send('touchEnd'); await p.waitForTimeout(150);
+  };
+  const lit = () => p.innerText('#zoom [aria-pressed=true]'), style = async () => await p.getAttribute('#video', 'style');
 
   // Reading prices people type
   await p.goto(page); await ready();
@@ -71,7 +79,20 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   assert.deepEqual(await p.evaluate(() => asked.at(-1).deviceId), { exact: 'uw' });
   await p.click('#z2'); await ready(); assert.equal(await p.evaluate(() => asked.at(-1).facingMode), 'environment');
   assert((await p.getAttribute('#video', 'style')).includes('scale(2)')); await p.click('#z1'); // no zoom to set, so it crops
+  // Pinching crops the same way, up to 3x, and the photo is what you saw
+  await pinch(2); assert((await style()).includes('scale(2)')); await pinch(3); assert((await style()).includes('scale(3)'));
+  await snap(1); assert.equal(await p.evaluate(() => document.querySelector('#strip img').naturalWidth), await p.evaluate(() => Math.floor(document.querySelector('#video').videoWidth / 3)));
+  await p.click('#strip button'); await nPics(0); await p.click('#z1');
+  // Here 0.5x is a separate camera, so pinching past 1x swaps over when the fingers lift
+  await pinch(.5); await ready(); assert.deepEqual(await p.evaluate(() => asked.at(-1).deviceId), { exact: 'uw' });
+  await pinch(3); await ready(); assert.equal(await p.evaluate(() => asked.at(-1).facingMode), 'environment'); assert.equal(await lit(), '1.5x');
   await p.evaluate(() => { window.lens = null; }); await p.click('#flip'); await ready(); await p.click('#flip'); await ready();
+  // A lens that zooms itself follows the fingers from 0.5x to 5x, and the lit button says how far
+  const at = () => p.evaluate(() => set.at(-1).zoom);
+  await pinch(1.6); assert.deepEqual([await at(), await lit()], [1.6, '1.6x']);
+  await pinch(.2); assert.deepEqual([await at(), await lit()], [.5, '0.5x']);
+  await pinch(4); await pinch(4); assert.deepEqual([await at(), await lit()], [5, '5x']);
+  await p.click('#z1'); assert.deepEqual([await at(), await lit()], [1, '1x']);
 
   await snap(1); await snap(2); await snap(3); await shot('1-camera');
   await p.click('[aria-label="Remove photo 2"]'); await nPics(2);
@@ -255,6 +276,21 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.click('#findsBack');
   // Swiping down puts a sheet away; a short drag, or a drag on a scrolled list, doesn't
   for (const [open, sheet] of [['#toShops', '#shops'], ['#toFinds', '#finds']]) { await p.click(open); await swipe(sheet + ' h1', 40); assert(await vis(sheet)); await swipe(sheet + ' h1', 250); assert(!await vis(sheet)); }
+  // A real finger wobbles as it lands. That mustn't cancel the swipe, and the page is held still so iPhone doesn't take the drag.
+  await p.click('#toShops'); await p.waitForTimeout(350);
+  const held = await p.evaluate(() => {
+    const el = document.querySelector('#area'), send = (type, x, y) => { const t = new Touch({ identifier: 0, target: el, clientX: x, clientY: y }); return !el.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); };
+    document.activeElement.blur(); send('touchstart', 100, 300);
+    const h = [[102, 300], [103, 299], [104, 306], [108, 360], [110, 460]].map(([x, y]) => send('touchmove', x, y)); send('touchend', 110, 460); return h;
+  });
+  assert.deepEqual(held, [true, false, true, true, true]); await p.waitForTimeout(350); assert(!await vis('#shops')); // starting on the search box counts too
+  // A quick flick is enough; the same short distance done slowly springs back
+  const drag80 = rest => p.evaluate(async rest => {
+    const el = document.querySelector('#shops .foot'), send = (type, y) => { const t = new Touch({ identifier: 0, target: el, clientX: 100, clientY: y }); el.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); };
+    send('touchstart', 300); send('touchmove', 320); send('touchmove', 380); await new Promise(r => setTimeout(r, rest)); send('touchend', 380);
+  }, rest);
+  await p.click('#toShops'); await p.waitForTimeout(350); await drag80(300); await p.waitForTimeout(350); assert(await vis('#shops'));
+  await drag80(0); await p.waitForTimeout(350); assert(!await vis('#shops'));
   await p.click('#items button'); await p.locator('#result').waitFor(); const pills = await p.locator('#items button').count();
   await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 200; }); await swipe('#resBody', 250); assert(await vis('#result'));
   await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 0; }); await swipe('#item', 250); assert(!await vis('#result')); await nPics(0); assert.equal(await p.locator('#items button').count(), pills);

@@ -161,6 +161,16 @@ async function openCamera(change) {
   } catch { stream = null; native = true; }
   finally { opening = false; sync(); }
 }
+// iPhone Safari can draw the picture small, with a grey border round it, so size the video to cover the screen ourselves
+function fit() {
+  const w = $('view').clientWidth, t = $('view').clientHeight, k = Math.max(w / video.videoWidth, t / video.videoHeight);
+  if (!k || !isFinite(k)) return;
+  const x = video.videoWidth * k, y = video.videoHeight * k;
+  Object.assign(video.style, {width:`${x}px`, height:`${y}px`, left:`${(w - x) / 2}px`, top:`${(t - y) / 2}px`});
+}
+video.onresize = fit; new ResizeObserver(fit).observe($('view'));
+// Coming back to a paused camera changes no size, so change one to make Safari draw the picture again
+video.onplaying = () => { video.style.width = '100%'; requestAnimationFrame(fit); };
 function closeCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
 video.onloadeddata = () => sync();
 $('open').onclick = () => openCamera();

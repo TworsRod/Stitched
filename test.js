@@ -35,6 +35,9 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // Reading prices people type
   await p.goto(page); await ready();
   assert(await vis('#logo')); assert.equal(await text('#name'), 'Stitched');
+  // The picture covers the screen at the camera's own shape, also after the screen changes size
+  const covers = () => p.waitForFunction(() => { const v = document.querySelector('#video'), a = v.getBoundingClientRect(), b = document.querySelector('#view').getBoundingClientRect(); return v.style.width.endsWith('px') && Math.abs(a.width / a.height - v.videoWidth / v.videoHeight) < .01 && a.left <= b.left + 1 && a.top <= b.top + 1 && a.right >= b.right - 1 && a.bottom >= b.bottom - 1; });
+  await covers(); await p.setViewportSize({ width: 390, height: 700 }); await covers(); await p.setViewportSize({ width: 390, height: 844 });
   // Camera: opens by itself, 0.5x and 2x, light, flip
   assert.equal(await p.evaluate(() => asked[0].facingMode), 'environment');
   await p.click('#z05'); await p.click('#z2'); await p.click('#torch');

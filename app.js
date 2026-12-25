@@ -256,10 +256,10 @@ async function stayAwake() {
 /* The camera screen */
 const openAsk = t => t.asks.length && !t.asks.at(-1).done && !askShots(t).length ? t.asks.at(-1) : null;
 const askShots = t => t.asks.length && !t.asks.at(-1).done ? t.photos.filter(p => p.ask === t.asks.length) : [];
-function tip(title, text) {
-  const x = h('button', {type:'button', className:'x', onclick:() => { it.msg = null; sync(); }}, icon('x')); x.setAttribute('aria-label', 'Close message');
+function tip(title, text, hint) { // closing a hint puts it away for good; anything you need to know comes back
+  const x = h('button', {type:'button', className:'x', onclick:() => { if (hint) store('noHint', true); else it.msg = null; sync(); $('shutter').focus({preventScroll:true}); }}, icon('x')); x.setAttribute('aria-label', hint ? "Close tip, don't show it again" : 'Close message');
   $('tip').hidden = false; $('tip').className = text ? 'err' : '';
-  $('tip').replaceChildren(...(text ? [icon('alert'), h('div', {}, h('b', {textContent:title}), h('p', {textContent:text})), x] : [title]));
+  $('tip').replaceChildren(...(text ? [icon('alert'), h('div', {}, h('b', {textContent:title}), h('p', {textContent:text})), x] : hint ? [title, x] : [title]));
 }
 function removePhoto(i) {
   URL.revokeObjectURL(it.photos[i].url); it.photos.splice(i, 1); it.msg = null;
@@ -294,7 +294,7 @@ function sync() {
   else if (busy >= MAX_RUNNING && n) tip('Two prices are still coming. This one can go next');
   else if (full()) tip(`${maxPhotos} photos is the most Claude can take. Tap one to remove it`);
   else if (opening && !live) tip('Starting the camera. Allow it if asked');
-  else if (live && n < 4) tip(n ? 'Marks, labels and wear help most' : 'Snap the whole thing, then any label or maker’s mark');
+  else if (live && n < 4 && !load('noHint', false)) tip(n ? 'Marks, labels and wear help most' : 'Snap the whole thing, then any label or maker’s mark', '', true);
   else $('tip').hidden = true;
   if (view === 'closer') paintCloser();
   if (view === 'wait') paintWait();

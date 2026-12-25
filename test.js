@@ -407,6 +407,8 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // The map: drawn streets, shops only fetched on a tap, filters, list, card and search
   await fresh(); await p.click('#toShops'); assert(await vis('#map') && !await vis('#shops'));
   assert.equal(await p.evaluate(() => (window.mapped || []).length), 0); // opening costs nothing
+  await p.fill('#mapFind', 'Singapore'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => window.MAPS?.singapore);
+  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert(await p.evaluate(k => !!window.MAPS[k], key)); }
   await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => window.MAPS?.hcmc); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
   await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => window.MAPS?.hanoi); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
   const place = (id, name, lat, lon, d) => ({ feature_id: id, name, latitude: lat, longitude: lon, address: 'Sample street, Hà Nội', rating: 4.9, review_count: 500, categories: ['Used clothing store'], business_status: 'operational', ...d });

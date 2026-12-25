@@ -1,13 +1,15 @@
 
-/* The shop map. Streets are our own drawing of maps/<city>.js (the page can't load map tiles), shops come from
+/* The shop map. Streets are our own drawing of maps/<city>.js, built into the page (it can't load map tiles), shops come from
    Google Maps through the owner's Firecrawl connector, 10 credits for each tap that searches. */
 // name: [centre lat, centre lon, box of the drawn streets (south, west, north, east), other spellings]
 const PLACES = {__proto__:null,
   hanoi:['Hanoi', 21.031, 105.845, [20.96, 105.76, 21.09, 105.90], ['ha noi']],
   hcmc:['Ho Chi Minh City', 10.779, 106.694, [10.72, 106.62, 10.85, 106.74], ['ho chi minh', 'saigon', 'sai gon', 'hcmc']],
   bangkok:['Bangkok', 13.750, 100.520, [13.68, 100.46, 13.83, 100.60], ['krung thep']],
-  kualalumpur:['Kuala Lumpur', 3.142, 101.695, [3.08, 101.64, 3.20, 101.75], ['kl']],
-  singapore:['Singapore', 1.305, 103.850, [0, 0, 0, 0], ['sg']], // no street drawing yet: an empty box
+  kualalumpur:['Kuala Lumpur', 3.142, 101.695, [3.04, 101.57, 3.22, 101.76], ['kl', 'malaysia', 'petaling jaya', 'pj']],
+  johorbahru:['Johor Bahru', 1.478, 103.755, [1.43, 103.68, 1.56, 103.82], ['johor', 'jb']],
+  penang:['Penang', 5.414, 100.330, [5.36, 100.27, 5.45, 100.36], ['george town', 'georgetown']],
+  singapore:['Singapore', 1.305, 103.850, [1.26, 103.78, 1.36, 103.91], ['sg']],
   tokyo:['Tokyo', 35.678, 139.735, [35.63, 139.68, 35.73, 139.79], ['東京']],
   osaka:['Osaka', 34.680, 135.500, [34.63, 135.45, 34.73, 135.55], ['大阪']],
   seoul:['Seoul', 37.550, 126.980, [37.49, 126.89, 37.60, 127.07], ['서울']]};
@@ -44,14 +46,11 @@ function zoomAt(k, x, y) {
 }
 
 /* Street drawing: each city's lines are built into paths once, then only moved and scaled */
-const paths = new Map(), asked_ = new Set();
+const paths = new Map();
 function cityPaths(key) {
   if (paths.has(key)) return paths.get(key);
   const m = window.MAPS?.[key];
-  if (!m) {
-    if (!asked_.has(key)) { asked_.add(key); document.head.append(h('script', {src:`maps/${key}.js`, onload:drawSoon, onerror:() => { asked_.delete(key); }})); }
-    return null;
-  }
+  if (!m) return null; // the friends' copy carries no streets
   const [la, lo] = [PLACES[key][1], PLACES[key][2]], k = Math.cos(la * Math.PI / 180), X = x => (x - lo * 1e5) * k, Y = y => la * 1e5 - y;
   const path = (lines, shut) => { const p = new Path2D(); for (const l of lines) { let x = 0, y = 0; for (let i = 0; i < l.length; i += 2) { x += l[i]; y += l[i + 1]; p[i ? 'lineTo' : 'moveTo'](X(x), Y(y)); } if (shut) p.closePath(); } return p; };
   const out = {k, major:path(m.major), minor:path(m.minor), river:path(m.river), water:path(m.water, true), park:path(m.park, true), names:m.names};

@@ -177,7 +177,8 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const s = (name, url, d) => ({ name, english: '', area: 'Sample district', good_for: 'Piles of jackets and denim', says: 'Local pages call it the cheapest place to dig.', when: 'Daily, 8am to 6pm', heads_up: 'Check for stains', sources: url ? [url] : [], ...d });
   const spots = (a, src, d) => ({ text: JSON.stringify({ country: 'Vietnam', currency: 'VND', spots: a, ...d }), sources: src.map(url => ({ url })) });
   const m1 = spots([s('Chợ Mẫu Không Link'), s('Chợ Mẫu A', 'https://blog.example/a?x=1')], ['https://blog.example/a']), s1 = spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x'), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x']);
-  await reply(m1, spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x', { own: true, been: true, note: 'planted' }), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x'])); await p.fill('#area', 'Hanoi'); await p.click('#shopForm button'); await p.getByText('Shop B').waitFor(); await shot('12-shops');
+  const sure = (name, d) => ({ text: JSON.stringify({ sure: true, places: [{ name, country: 'Vietnam', level: 'city' }], ...d }) });
+  await reply(sure('Hanoi'), m1, spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x', { own: true, been: true, note: 'planted' }), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x'])); await p.fill('#area', 'Hanoi'); await p.click('#shopForm button'); await p.getByText('Shop B').waitFor(); await shot('12-shops');
   t = await text('#shopOut'); assert(t.indexOf('Chợ Mẫu A') < t.indexOf('Chợ Mẫu Không Link') && t.indexOf('Không Link') < t.indexOf('Shop B')); assert(!t.includes('MADE UP') && t.includes('Reddit r/VietNam') && t.includes('Prices are set to VND'));
   assert((await p.evaluate(() => calls.at(-2).prompt)).includes('chợ đồ cũ'));
   assert(!t.includes('Been there') && !t.includes('Added by you')); assert.deepEqual(await p.locator('#shopOut .in').evaluateAll(a => a.map(i => i.value).filter(Boolean)), []);
@@ -188,6 +189,18 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await reply(m1, s1); await p.click('#searchAgain'); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' }); t = await text('#shopOut'); assert(t.includes('Been there') && t.includes('My market'));
   assert.equal(await p.locator('#shopOut .in').first().inputValue(), 'Go early');
   await p.reload(); await ready(); await p.click('#toShops'); assert((await text('#shopOut')).includes('My market')); await p.click('#shopsBack');
+
+  // A misspelt street: nothing long is searched until the place is settled, then it may widen
+  const calls = () => p.evaluate(() => window.calls.length), streets = [{ name: 'Jalan Tun Teja', city: 'Rawang', country: 'Malaysia', level: 'street' }, { name: 'Jalan Tun Teja', city: 'Melaka <b>x</b>', country: 'Malaysia', level: 'street' }];
+  await p.click('#toShops'); let n = await calls();
+  await reply({ text: JSON.stringify({ sure: false, places: streets }) }); await p.fill('#area', 'jln tun teka'); await swipe('#shopForm button', 6, 5); await p.getByText('Which place do you mean?').waitFor(); await shot('15-which');
+  assert.equal(await calls(), n + 1); t = await text('#shopMsg'); assert(t.includes('Jalan Tun Teja, Rawang, Malaysia') && t.includes('Search it as typed') && !t.includes('<'));
+  const near = spots([s('Bundle Contoh', 'https://blog.example/my')], ['https://blog.example/my'], { country: 'Malaysia', currency: 'MYR', reach: 'city' });
+  await reply(near, { text: '{"spots":[]}' }); await p.click('text=Jalan Tun Teja, Rawang, Malaysia'); await p.getByText('includes places further out').waitFor();
+  const sent = await p.evaluate(() => window.calls.at(-2).prompt); assert(sent.includes('"Jalan Tun Teja, Rawang, Malaysia"') && sent.includes('This is a street') && sent.includes('pasar karat'));
+  n = await calls(); await p.fill('#area', 'JLN TUN TEKA'); await p.click('#shopForm button'); assert.equal(await calls(), n); assert((await text('#shopOut')).includes('Bundle Contoh'));
+  await reply({ text: '{"sure":false,"places":[]}' }); await p.fill('#area', 'Qwzzx'); await p.click('#shopForm button'); await p.getByText("I don't know a place called Qwzzx").waitFor(); assert.equal(await calls(), n + 1);
+  await reply({ text: '{"spots":[]}' }, { text: '{"spots":[]}' }); await p.click('#shopMsg button'); await p.getByText('Nothing near Qwzzx').waitFor(); assert.equal(await calls(), n + 3); await p.click('#shopsBack');
 
   for (const [width, height] of [[375, 667], [360, 640]]) { await p.setViewportSize({ width, height }); await snap(await p.locator('#strip img').count() + 1); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert(await p.evaluate(() => { const g = document.querySelector('#go').getBoundingClientRect(), t = document.querySelector('#tip').getBoundingClientRect(), r = document.querySelector('#right').getBoundingClientRect(); return g.bottom <= innerHeight && t.top > r.bottom; })); }
   await shot('14-small');
@@ -206,7 +219,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   assert.equal(await price('1tr2'), 'VND 1,200,000 (S$60)'); assert.equal(await price('150.000,00'), 'VND 150,000 (S$7.49)'); await price('350k');
   // The shop price keeps its own currency, however the shopping currency moves
   await p.click('#again'); await p.click('#toShops');
-  await reply(spots([s('Ameyoko', 'https://blog.example/t')], ['https://blog.example/t'], { currency: 'JPY', country: 'Japan' }), { text: '{"spots":[]}' });
+  await reply(sure('Tokyo', { places: [{ name: 'Tokyo', country: 'Japan', level: 'city' }] }), spots([s('Ameyoko', 'https://blog.example/t')], ['https://blog.example/t'], { currency: 'JPY', country: 'Japan' }), { text: '{"spots":[]}' });
   await p.fill('#area', 'Tokyo'); await p.click('#shopForm button'); await p.getByText('Prices are set to JPY').waitFor(); await p.click('#shopsBack');
   await p.click('#items button'); assert((await text('#read')).includes('VND 350,000'));
   // ...and so does one read off a tag

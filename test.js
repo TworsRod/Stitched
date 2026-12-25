@@ -147,8 +147,12 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // Odd values from Claude don't break the page, and a haggle line can't carry its own price
   await reply(look({ authenticity: 'constructor', checks: [{ what: 'Odd', result: 'constructor', note: { toString: 1 } }], era: { toString: 1 }, query: '\ud800', haggle: { ...good.haggle, means: 'Pay {amount} and 500 more' } }), market({}));
   await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.getByText('Not enough to judge').waitFor(); assert.equal(await p.locator('.offer').count(), 0);
+  // A knife gets the import warning and no sizes box; clothes get neither
+  await reply(look({ kind: 'Knife', labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.locator('#heads').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert((await text('#heads')).includes('police approval')); assert(!await vis('#sizes')); assert((await lastCall()).prompt.includes('"kind":"knife"')); await shot('8b-knife');
   // With the label and care tag seen, a clean result still says so
   await reply(look({ labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.getByText('No warning signs seen').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert.equal(await p.locator('#heads').count(), 0); assert(await p.locator('#yours').evaluate(e => !e.hidden));
 
   // Correcting the brand
   await reply(look({ item: 'Chaps jumper', authenticity: 'cannot_tell' }), market({})); await p.fill('#hint', 'Chaps'); await p.click('#fix button'); await p.locator('#item', { hasText: 'Chaps jumper' }).waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });

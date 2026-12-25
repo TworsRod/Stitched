@@ -48,8 +48,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}#finder{position:abs
 #bottom{position:absolute;inset:auto 16px max(24px,calc(var(--bot) + 12px));display:grid;gap:16px}
 #tip{justify-self:start;display:flex;gap:4px;align-items:flex-start;background:var(--navy);color:#fff;border-radius:20px;padding:8px 16px;font-size:calc(var(--fs)*.9375)}
 #tip.err{background:#fff;color:var(--ink);box-shadow:0 2px 10px #11141840;gap:10px}#tip.err>.i{color:var(--red);margin-top:1px}
-#camCur{flex:none;width:92px}
-#conv{background:#fff;border-radius:20px;padding:12px 16px;box-shadow:0 2px 10px #11141840;display:grid;gap:8px}#conv .line{margin:0;align-items:center}#conv select{height:48px;border:1.5px solid var(--edge);border-radius:12px;background:#fff}#conv .x{margin:0}#convOut{font-weight:700;font-variant-numeric:tabular-nums}
+#camCur{flex:none;width:92px;border:1.5px solid var(--edge);border-radius:12px;background:#fff}#convOut{font-weight:700;font-variant-numeric:tabular-nums;margin-top:8px}
 #tip b{display:block}#tip p{padding:0 0 4px}
 .x{flex:none;width:44px;height:44px;margin:-8px -16px -8px 0;border:0;background:none;color:inherit;display:grid;place-items:center}
 #strip{display:flex;gap:18px;overflow-x:auto;padding:18px 20px 2px 0;scrollbar-width:none}#strip:empty{display:none}
@@ -149,16 +148,11 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
         <div id="right">
           <button class="pill" type="button" id="toFinds"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>Finds</button>
           <button class="pill" type="button" id="toShops"><svg class="i" aria-hidden="true"><use href="#i-map-pin"/></svg>Shops</button>
-          <button class="pill" type="button" id="curBtn" aria-expanded="false">SGD</button>
           <button class="pill" type="button" id="torch" aria-pressed="false" hidden><svg class="i" aria-hidden="true"><use href="#i-light"/></svg><span>Light</span></button>
         </div>
       </div>
       <div id="bottom">
         <div id="tip" role="status" hidden></div>
-        <div id="conv" role="group" aria-label="Currency converter" hidden>
-          <div class="line"><input class="in" id="convIn" inputmode="decimal" autocomplete="off" aria-label="Price to convert"><select id="camCur" aria-label="Currency"></select><button class="x" type="button" id="convX" aria-label="Close converter"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-          <p id="convOut" role="status"></p>
-        </div>
         <div id="strip"></div>
         <div id="zoom" role="group" aria-label="Zoom" hidden><button type="button" id="z05" aria-label="Zoom 0.5 times">0.5x</button><button type="button" id="z1" aria-label="Zoom 1 times">1x</button><button type="button" id="z2" aria-label="Zoom 2 times">2x</button></div>
         <div id="row">
@@ -228,6 +222,10 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
   <section class="sheet" id="shops" role="dialog" aria-labelledby="shopsT" hidden>
     <div class="body">
       <h1 id="shopsT" tabindex="-1">Where locals thrift</h1>
+      <details id="money"><summary><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg><span id="moneyT">Prices in SGD</span></summary>
+        <div class="line"><input class="in" id="convIn" inputmode="decimal" autocomplete="off" aria-label="Price to convert"><select id="camCur" aria-label="Currency"></select></div>
+        <p id="convOut" role="status"></p>
+      </details>
       <div class="wrap" id="cities"></div>
       <form id="shopForm"><label class="lab" for="area">City or neighbourhood</label><div class="line"><input class="in" id="area" autocomplete="off" maxlength="80" enterkeyhint="search"><button class="btn main">Find</button></div></form>
       <div id="shopMsg" role="status"></div>

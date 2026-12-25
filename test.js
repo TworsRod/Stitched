@@ -41,6 +41,13 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const found = () => p.evaluate(() => rows.filter(r => r[1] === 'append_values' && r[2].range.startsWith('Finds')).at(-1));
   const nPics = n => p.waitForFunction(n => document.querySelectorAll('#strip img').length === n, n);
   const snap = async n => { await ready(); await p.click('#shutter'); await nPics(n); };
+  // A finger dragging down the screen, starting at the middle of an element
+  const touch = await p.context().newCDPSession(p);
+  const swipe = async (s, dy) => {
+    await p.waitForTimeout(350); const r = await p.locator(s).boundingBox(), x = r.x + r.width / 2, y = r.y + Math.min(r.height / 2, 10);
+    const send = (type, at) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: at }] });
+    await send('touchStart', y); for (let i = 1; i <= 6; i++) await send('touchMove', y + dy * i / 6); await send('touchEnd'); await p.waitForTimeout(350);
+  };
 
   // Reading prices people type
   await p.goto(page); await ready();
@@ -233,9 +240,10 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.fill('#price', '120'); await p.locator('#price').blur(); await p.waitForFunction(() => tabs().Recent.length === 3); assert.equal(await p.evaluate(() => tabs().Recent[1][1]), 'Another item');
   await p.evaluate(() => { const t = tabs(); t.Recent.splice(1, 1); sessionStorage.tabs = JSON.stringify(t); });
   // Close, then start a new item
-  await p.click('#close'); assert(await vis('#fresh')); await p.click('#fresh'); await nPics(0); assert(!await vis('#fresh')); assert.equal(await p.locator('#items img').count(), 1);
-  // Converter
-  await p.click('#curBtn'); await p.selectOption('#camCur', 'VND'); await p.fill('#convIn', '350'); assert.equal(await text('#convOut'), 'VND 350,000 = S$17'); assert.equal(await text('#curBtn'), 'VND'); await shot('17-converter'); await p.click('#convX'); assert(!await vis('#conv'));
+  await p.click('#close'); await nPics(0); assert(!await vis('#result') && !await vis('#fresh')); assert.equal(await p.locator('#items img').count(), 1);
+  // Currency and converter live in Shops
+  assert.equal(await p.locator('#curBtn').count(), 0);
+  await p.click('#toShops'); await p.click('#money summary'); await p.selectOption('#camCur', 'VND'); await p.fill('#convIn', '350'); assert.equal(await text('#convOut'), 'VND 350,000 = S$17'); assert((await text('#moneyT')).startsWith('Prices in VND')); await shot('17-converter'); await p.click('#shopsBack');
   // My finds: mark a saved row as bought, with what was paid
   await p.click('#items button'); await p.click('#save'); await p.getByText('Open the Sheet').waitFor();
   // A re-check of a saved item writes over its row, it doesn't add one
@@ -245,13 +253,18 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.click('#toFinds'); await p.getByText('Saved finds').waitFor(); t = await text('#finds'); assert(t.includes('1 saved, none bought') && t.includes('Recently priced') && t.includes('Today in this app: 3 photo checks and 1 search'), t);
   await p.click('#findsOut summary'); await p.fill('#findsOut .in', '200'); await p.click('text=I bought it >> visible=true'); await p.getByText('Bought 1 of 1 saved').waitFor(); assert((await text('#finds')).includes('Spent S$9.98')); await shot('18-finds');
   await p.click('#findsBack');
+  // Swiping down puts a sheet away; a short drag, or a drag on a scrolled list, doesn't
+  for (const [open, sheet] of [['#toShops', '#shops'], ['#toFinds', '#finds']]) { await p.click(open); await swipe(sheet + ' h1', 40); assert(await vis(sheet)); await swipe(sheet + ' h1', 250); assert(!await vis(sheet)); }
+  await p.click('#items button'); await p.locator('#result').waitFor(); const pills = await p.locator('#items button').count();
+  await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 200; }); await swipe('#resBody', 250); assert(await vis('#result'));
+  await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 0; }); await swipe('#item', 250); assert(!await vis('#result')); await nPics(0); assert.equal(await p.locator('#items button').count(), pills);
   // Big iPhone text and a small screen still fit
-  await p.setViewportSize({ width: 375, height: 667 }); await p.evaluate(() => { document.body.style.setProperty('--fs', '21px'); }); await p.click('#fresh'); await nPics(0); await snap(1); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#go').getBoundingClientRect().bottom <= innerHeight)); await shot('19-big-text');
+  await p.setViewportSize({ width: 375, height: 667 }); await p.evaluate(() => { document.body.style.setProperty('--fs', '21px'); }); await nPics(0); await snap(1); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#go').getBoundingClientRect().bottom <= innerHeight)); await shot('19-big-text');
   await p.evaluate(() => { document.body.style.removeProperty('--fs'); });
   // The phone's time zone sets the currency, and your own choice still wins there
   const vn = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Ho_Chi_Minh' }), q = await vn.newPage(); q.on('pageerror', e => errs.push(e.message));
-  await q.goto(page); assert.equal(await q.innerText('#curBtn'), 'VND');
-  await q.evaluate(() => { const c = document.querySelector('#camCur'); c.value = 'USD'; c.onchange({ target: c }); }); await q.reload(); assert.equal(await q.innerText('#curBtn'), 'USD'); await vn.close();
+  await q.goto(page); assert.equal(await q.inputValue('#cur'), 'VND');
+  await q.evaluate(() => { const c = document.querySelector('#camCur'); c.value = 'USD'; c.onchange({ target: c }); }); await q.reload(); assert.equal(await q.inputValue('#cur'), 'USD'); await vn.close();
 
   // The friends' copy prices things, offers no saving and never touches a Sheet
   require('child_process').execSync('python3 build.py friends', { cwd: __dirname });

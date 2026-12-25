@@ -240,8 +240,7 @@ function sync() {
   video.hidden = $('finder').hidden = !live; $('nocam').hidden = live || opening || !native || !!n || !!it.msg; // the card would sit under the photos
   $('flip').hidden = !live; $('flip').disabled = opening;
   $('torch').hidden = !live || !torchable(); $('torch').setAttribute('aria-pressed', lit); $('torch').lastElementChild.textContent = 'Light';
-  $('zoom').hidden = !live || opening || facing === 'user' || !$('conv').hidden;
-  $('strip').hidden = !$('conv').hidden;
+  $('zoom').hidden = !live || opening || facing === 'user';
   const w = live && !opening ? hasWide() : 0; $('z05').hidden = !w; if (w) $('z05').textContent = Math.round(w * 10) / 10 + 'x';
   for (const [id, on] of [['z05', zoom < 1], ['z1', zoom === 1], ['z2', zoom === 2]]) $(id).setAttribute('aria-pressed', on);
   $('shutter').disabled = $('snap').disabled = !!it.ctl || full() || (live && !video.videoWidth) || (!live && !native);
@@ -252,7 +251,6 @@ function sync() {
   }));
   const force = bad || (!it.res && !!openAsk(it));
   $('fresh').hidden = !n && !it.res; $('fresh').disabled = !!it.adding;
-  $('curBtn').textContent = home; $('curBtn').setAttribute('aria-label', `Prices in ${home}. Convert or change currency`);
   $('go').hidden = !n; $('go').disabled = !!it.ctl || !!it.adding || busy >= MAX_RUNNING;
   $('go').textContent = force ? 'Price it anyway' : `Get price from ${n} photo${n === 1 ? '' : 's'}`;
   // Other items: priced, or still being priced
@@ -260,8 +258,7 @@ function sync() {
     const b = h('button', {type:'button', className:'pill', onclick:() => openItem(t)}, t.photos[0] && h('img', {src:t.photos[0].url, alt:''}), t.ctl && h('i', {className:'spin'}), h('span', {textContent:label(t)}));
     b.setAttribute('aria-label', `${t.res ? String(t.res.d.item) + ', ' : ''}${label(t)}. Open`); return b;
   }));
-  if (!$('conv').hidden) $('tip').hidden = true;
-  else if (it.msg) tip(...it.msg);
+  if (it.msg) tip(...it.msg);
   else if (busy >= MAX_RUNNING && n) tip('Two prices are still coming. This one can go next');
   else if (full()) tip(`${maxPhotos} photos is the most Claude can take. Tap one to remove it`);
   else if (opening && !live) tip('Starting the camera. Allow it if asked');
@@ -277,7 +274,6 @@ function go(name) {
   view = name;
   if (name !== 'result') $('cur').value = home;
   for (const v of ['closer', 'wait', 'result', 'shops', 'finds']) $(v).hidden = v !== name;
-  if (name !== 'camera') showConv(false);
   $('corners').hidden = name !== 'closer';
   $('controls').inert = name !== 'camera'; $('controls').style.visibility = name === 'camera' ? '' : 'hidden';
   if (name === 'result') { $('hint').value = it.hint; paintResult(); }
@@ -297,6 +293,30 @@ function park() { // set the current item aside
 }
 function openItem(t) { if (t !== it) { others = others.filter(o => o !== t); park(); it = t; place(t); } else go(t.res ? 'result' : 'wait'); }
 function nextItem() { park(); it = newItem(); go('camera'); $('shutter').focus({preventScroll:true}); }
+
+/* Swipe a sheet down to put it away. It follows the finger, and only from the top of its list, so scrolling still works. */
+const PUT_AWAY = {closer:() => $('closerBack').click(), wait:nextItem, result:nextItem, shops:() => go('camera'), finds:() => go('camera')};
+for (const [name, away] of Object.entries(PUT_AWAY)) {
+  const s = $(name), body = s.querySelector('.body'); let from = null, by = 0;
+  const rest = () => { from = null; by = 0; s.style.transform = s.style.transition = ''; };
+  const settle = () => { from = null; by = 0; s.style.transition = 'transform .2s ease-out'; s.style.transform = ''; };
+  s.addEventListener('touchstart', e => {
+    rest();
+    if (e.touches.length === 1 && !e.target.closest('input,select,textarea') && (!body.contains(e.target) || body.scrollTop <= 0)) from = e.touches[0];
+  }, {passive:true});
+  s.addEventListener('touchmove', e => {
+    if (!from) return;
+    const x = e.touches[0].clientX - from.clientX, y = e.touches[0].clientY - from.clientY;
+    if (!by) { if (!x && !y) return; if (y <= 0 || Math.abs(x) > y) return void (from = null); } // scrolling or sideways
+    by = Math.max(1, y); e.preventDefault(); s.style.transition = 'none'; s.style.transform = `translateY(${by}px)`;
+  }, {passive:false});
+  s.addEventListener('touchend', () => {
+    if (by <= 90) return settle();
+    from = null; by = 0; s.style.transition = 'transform .18s ease-in'; s.style.transform = 'translateY(100%)';
+    setTimeout(() => { rest(); if (view === name) away(); }, 180); // the price may have arrived meanwhile: then stay
+  });
+  s.addEventListener('touchcancel', settle);
+}
 
 /* Closer photo and waiting sheets */
 function paintCloser() {
@@ -653,7 +673,7 @@ function setPrice(v, typing) { it.price = v; it.priceCur = cur(); it.tagRead = f
 $('price').oninput = e => setPrice(e.target.value.trim(), true);
 $('price').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('price').onchange = () => log(it);
-$('close').onclick = () => go('camera'); $('fresh').onclick = () => nextItem();
+$('close').onclick = $('fresh').onclick = () => nextItem();
 $('fix').onsubmit = e => { e.preventDefault(); const v = $('hint').value.trim(); if (!v) return $('hint').focus(); it.hint = v; it.asks.forEach(a => { a.done = true; }); check(it); };
 $('sizes').value = load('sizes', ''); $('sizes').onchange = e => store('sizes', e.target.value.trim());
 $('bought').onchange = e => { it.bought = e.target.checked; keep(it); paintSave(it); };
@@ -826,6 +846,7 @@ function spot(s, i, c) {
     h('details', {open:!!s.note}, h('summary', {}, icon('pencil'), 'Note'), note)));
 }
 function paintShops() {
+  $('camCur').value = home; $('moneyT').textContent = `Prices in ${home}. Change or convert`; convert();
   const c = city(), keys = Object.keys(cities);
   const typing = document.activeElement?.matches('#shopOut input') && document.activeElement.getAttribute('aria-label');
   $('cities').replaceChildren(...(keys.length > 1 || (keys.length && !c) ? keys.map(k => { const b = h('button', {type:'button', className:'btn mini', textContent:cities[k].area, onclick:() => showCity(cities[k])}); b.setAttribute('aria-pressed', k === trip?.key); return b; }) : []));
@@ -904,20 +925,14 @@ $('sheetLink').href = SHEET_URL;
 if (!SHEET) $('keep').hidden = $('toFinds').hidden = true;
 
 /* Currency and converter */
-function showConv(on) {
-  $('conv').hidden = !on; $('curBtn').setAttribute('aria-expanded', on);
-  if (on) { $('camCur').value = home; convert(); }
-}
 function convert() {
   const c = $('camCur').value, p = priceOf($('convIn').value, c);
   $('convOut').textContent = c === 'SGD' ? 'Prices are in S$. Pick another currency to convert.' : p ? `${money(p, c)} = ${sgd(toSGD(p, c))}` : `S$10 = ${money(round2(10 * RATES[c]), c)}`;
 }
 // A choice you make holds while the phone stays in that time zone
 function pick(c) { home = c; store('curZone', {c, tz:zone()}); }
-$('curBtn').onclick = () => { it.msg = null; showConv($('conv').hidden); sync(); if (!$('conv').hidden) $('convIn').focus({preventScroll:true}); };
-$('convX').onclick = () => { showConv(false); sync(); $('curBtn').focus({preventScroll:true}); };
 $('convIn').oninput = convert;
-$('camCur').onchange = e => { pick(e.target.value); $('cur').value = home; if (hunt) hunt.moved = true; convert(); sync(); };
+$('camCur').onchange = e => { pick(e.target.value); $('cur').value = home; if (hunt) hunt.moved = true; paintShops(); };
 
 /* Set-up */
 const names = new Intl.DisplayNames('en-GB', {type:'currency'});

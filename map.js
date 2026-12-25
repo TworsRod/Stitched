@@ -82,26 +82,40 @@ function cityPaths(key) {
   if (!data) return null; // the friends' copy carries no streets
   const m = JSON.parse(data.textContent); // read on first sight of a city, so the app doesn't pay for all of them at launch
   const [la, lo] = [PLACES[key][1], PLACES[key][2]], k = Math.cos(la * Math.PI / 180), X = x => (x - lo * 1e5) * k, Y = y => la * 1e5 - y;
-  const path = (lines, shut) => { const p = new Path2D(); for (const l of lines) { let x = 0, y = 0; for (let i = 0; i < l.length; i += 2) { x += l[i]; y += l[i + 1]; p[i ? 'lineTo' : 'moveTo'](X(x), Y(y)); } if (shut) p.closePath(); } return p; };
-  const out = {k, major:path(m.major), minor:path(m.minor), river:path(m.river), water:path(m.water, true), park:path(m.park, true), names:m.names};
+  const trace = (p, l, box) => { let x = 0, y = 0; for (let i = 0; i < l.length; i += 2) { x += l[i]; y += l[i + 1]; const a = X(x), b = Y(y); p[i ? 'lineTo' : 'moveTo'](a, b); if (box) { box[0] = Math.min(box[0], a); box[1] = Math.min(box[1], b); box[2] = Math.max(box[2], a); box[3] = Math.max(box[3], b); } } };
+  const area = rings => { const p = new Path2D(); for (const l of rings) { trace(p, l); p.closePath(); } return p; };
+  // Streets go in squares about 1 km across, so only what's on screen is stroked and no one path holds a whole city (heavy work on a phone)
+  const squares = lines => {
+    const all = new Map();
+    for (const l of lines) {
+      const at = `${Math.floor(l[0] / 1000)},${Math.floor(l[1] / 1000)}`;
+      if (!all.has(at)) all.set(at, {p:new Path2D(), box:[Infinity, Infinity, -Infinity, -Infinity]});
+      trace(all.get(at).p, l, all.get(at).box);
+    }
+    return [...all.values()];
+  };
+  const out = {k, major:squares(m.major), minor:squares(m.minor), river:squares(m.river), water:area(m.water), park:area(m.park), names:m.names};
   paths.set(key, out); return out;
 }
 let drawing = 0, painted = null, settle = 0; // painted: where the camera was when the canvas was last drawn
-function drawSoon() { if (!drawing && mapUp) drawing = requestAnimationFrame(() => { drawing = 0; if (!slide()) drawMap(); }); }
+function drawSoon() { if (!drawing && mapUp) drawing = requestAnimationFrame(() => { drawing = 0; if (!slide()) timedDraw(); }); }
+const timedDraw = () => { const t = performance.now(); drawMap(); meter?.drew(performance.now() - t); };
+let held = false; // a finger is on the map
 const onMap = () => Object.values(pins).filter(p => !hidden.has(p.k));
 const PAD = 160; // the canvas runs this far past each edge of the screen (head.html has it too)
 const inReach = (w, ht, m) => onMap().map(p => [p, ...toXY(p.la, p.lo, w, ht)]).filter(([, x, y]) => x > -m && x < w + m && y > -m && y < ht + m) // m: how far off screen still counts
   .sort((a, b) => b[0].rc - a[0].rc);
 // Drawing every street is too slow to do on each frame of a drag, so move the finished picture and draw again once it rests.
-// False when the picture can't stand in: nothing drawn, another size, zoomed in far enough to blur, or its edge would show.
+// False when the picture can't stand in: nothing drawn, another size, or, once the finger is off, too blurred or short of the edge.
 function slide() {
   const box = $('mapView'), w = box.clientWidth, ht = box.clientHeight;
   if (!painted || painted.w !== w || painted.ht !== ht) return false;
   const k = cam.s / painted.s, [x, y] = toXY(painted.lat, painted.lon, w, ht), dx = x - w / 2, dy = y - ht / 2;
-  if (k > 1.6 || (w / 2 + PAD) * k - Math.abs(dx) < w / 2 || (ht / 2 + PAD) * k - Math.abs(dy) < ht / 2) return false;
+  if (!held && (k > 1.6 || (w / 2 + PAD) * k - Math.abs(dx) < w / 2 || (ht / 2 + PAD) * k - Math.abs(dy) < ht / 2)) return false;
   $('mapCanvas').style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
   placePins(inReach(w, ht, 30));
-  clearTimeout(settle); settle = setTimeout(() => { painted = null; drawSoon(); }, 150);
+  // A tap moves nothing, so it needs no new drawing
+  if (k !== 1 || dx || dy) { clearTimeout(settle); settle = setTimeout(() => { painted = null; drawSoon(); }, 150); }
   return true;
 }
 function drawMap() {
@@ -110,7 +124,7 @@ function drawMap() {
   const cw = Math.round((w + 2 * PAD) * dpr), ch = Math.round((ht + 2 * PAD) * dpr);
   if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
   clearTimeout(settle); painted = {...cam, w, ht}; c.style.transform = '';
-  const g = c.getContext('2d'), base = () => g.setTransform(dpr, 0, 0, dpr, dpr * PAD, dpr * PAD); // (0, 0) is the screen's corner
+  const g = c.getContext('2d', {alpha:false}), base = () => g.setTransform(dpr, 0, 0, dpr, dpr * PAD, dpr * PAD); // (0, 0) is the screen's corner
   base(); g.fillStyle = '#f3f1ea'; g.fillRect(-PAD, -PAD, w + 2 * PAD, ht + 2 * PAD);
   const ex = (w / 2 + PAD) / cam.s / stretch(), ey = (ht / 2 + PAD) / cam.s, seen = {w:cam.lon - ex, e:cam.lon + ex, s:cam.lat - ey, n:cam.lat + ey};
   let drawn = false;
@@ -122,7 +136,8 @@ function drawMap() {
     g.setTransform(dpr * sx, 0, 0, dpr * sy, dpr * (x + PAD), dpr * (y + PAD));
     g.lineCap = g.lineJoin = 'round';
     g.fillStyle = '#cde6bd'; g.fill(p.park, 'evenodd'); g.fillStyle = '#a9d3ee'; g.fill(p.water);
-    const line = (path, color, px) => { g.strokeStyle = color; g.lineWidth = px / sy; g.stroke(path); };
+    const left = (-PAD - 10 - x) / sx, right = (w + PAD + 10 - x) / sx, top = (-PAD - 10 - y) / sy, bottom = (ht + PAD + 10 - y) / sy; // what the canvas shows, in the city's own units
+    const line = (parts, color, px) => { g.strokeStyle = color; g.lineWidth = px / sy; for (const {p, box} of parts) if (box[2] > left && box[0] < right && box[3] > top && box[1] < bottom) g.stroke(p); };
     const big = Math.max(.5, Math.min(2.2, cam.s / 6000));
     line(p.river, '#a9d3ee', 5 * big); line(p.minor, '#cbc8bf', 3 * big); line(p.major, '#d3c08a', 5 * big);
     line(p.minor, '#fff', 1.8 * big); line(p.major, '#ffe9a3', 3.4 * big);
@@ -186,7 +201,7 @@ function paintMap() {
   $('mapSay').hidden = !mapSay; $('mapSay').textContent = mapSay;
   $('mapArea').disabled = mapBusy; $('mapAreaT').textContent = mapBusy ? 'Searching…' : 'Search this area';
   $('mapMore').hidden = !nextPage || mapBusy;
-  painted = null; drawSoon(); // pins or their names may have changed, so draw afresh
+  drawSoon();
 }
 
 /* Searching. Only ever on a tap, as each one costs Firecrawl credits. */
@@ -201,7 +216,7 @@ async function searchMap(options, then) {
     const found = list(one.data?.results).map(toPin).filter(Boolean);
     nextPage = one.data?.has_more && typeof one.data.next_cursor === 'string' ? {options:{...options, cursor:one.data.next_cursor}, then} : null;
     for (const p of found) { delete pins[p.id]; pins[p.id] = p; }
-    pins = Object.fromEntries(Object.entries(pins).slice(-400)); store('pins', pins);
+    pins = Object.fromEntries(Object.entries(pins).slice(-400)); store('pins', pins); painted = null; // new names to draw
     tally('searches');
     mapSay = found.length ? '' : 'Google Maps listed nothing there.';
     then?.(found);
@@ -228,11 +243,11 @@ function findOnMap(typed) {
   const city = Object.values(PLACES).find(([name, , , , also]) => plain(name) === t || also.includes(t));
   picked = null; sheetUp = false; mapSay = '';
   if (city) { moveCam(city[1], city[2], 6000); nextPage = null; }
-  else if (shop && t.length > 2) { hidden.delete(shop.k); moveCam(shop.la, shop.lo, Math.max(cam.s, 20000)); picked = shop.id; }
+  else if (shop && t.length > 2) { if (hidden.delete(shop.k)) painted = null; moveCam(shop.la, shop.lo, Math.max(cam.s, 20000)); picked = shop.id; }
   else return searchMap({query:`${wanted()} in ${typed}`}, fit);
   paintMap();
 }
-function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; paintMap(); }
+function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; painted = null; paintMap(); }
 
 /* Drag, pinch, wheel and arrow keys */
 {
@@ -240,7 +255,7 @@ function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; pai
   let moved = 0;
   const mid = () => { const [a, b = a] = [...fingers.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
   const local = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  box.addEventListener('pointerdown', e => { if (!fingers.size) moved = 0; fingers.set(e.pointerId, local(e)); });
+  box.addEventListener('pointerdown', e => { if (!fingers.size) moved = 0; fingers.set(e.pointerId, local(e)); held = true; });
   box.addEventListener('pointermove', e => {
     if (!fingers.has(e.pointerId)) return;
     const [x0, y0, d0] = mid(); fingers.set(e.pointerId, local(e)); const [x, y, d] = mid();
@@ -249,7 +264,7 @@ function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; pai
     if (!box.hasPointerCapture(e.pointerId)) box.setPointerCapture(e.pointerId);
     panBy(x - x0, y - y0); if (d0 && d) zoomAt(d / d0, x, y);
   });
-  const lift = e => { if (fingers.delete(e.pointerId) && !fingers.size && moved >= 6) paintMap(); };
+  const lift = e => { if (fingers.delete(e.pointerId) && !fingers.size) { held = false; if (moved >= 6) paintMap(); } };
   box.addEventListener('pointerup', lift); box.addEventListener('pointercancel', lift); box.addEventListener('lostpointercapture', lift);
   box.addEventListener('click', e => { if (moved >= 6) { e.stopPropagation(); e.preventDefault(); } }, true);
   box.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY / 400), ...local(e)); }, {passive:false});
@@ -264,7 +279,29 @@ $('mapForm').onsubmit = e => { e.preventDefault(); const v = $('mapFind').value.
 $('mapCount').onclick = () => { sheetUp = !sheetUp; picked = null; paintMap(); };
 $('mapFilterBtn').onclick = () => { const show = $('mapFilter').hidden; $('mapFilter').hidden = !show; $('mapFilterBtn').setAttribute('aria-expanded', show); };
 $('mapFilter').append(...Object.entries(KINDS).map(([k, [name, color]]) => {
-  const b = h('button', {type:'button', className:'chip', onclick:() => { hidden.has(k) ? hidden.delete(k) : hidden.add(k); b.setAttribute('aria-pressed', !hidden.has(k)); paintMap(); }}, h('i', {style:'background:' + color}), name);
+  const b = h('button', {type:'button', className:'chip', onclick:() => { hidden.has(k) ? hidden.delete(k) : hidden.add(k); b.setAttribute('aria-pressed', !hidden.has(k)); painted = null; paintMap(); }}, h('i', {style:'background:' + color}), name);
   b.setAttribute('aria-pressed', true); return b;
 }));
+/* Speed readout, to see what's slow on a real phone. Tap the line crediting OpenStreetMap three times to show or hide it. */
+let meter = null, noteTaps = 0, tappedAt = 0;
+function startMeter() {
+  const box = h('pre', {id:'meter', style:'position:fixed;z-index:99;left:8px;top:30%;max-width:80%;margin:0;padding:8px 10px;border-radius:10px;background:#111418e6;color:#fff;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;pointer-events:none'});
+  let last = 0, frame = 0, gap = 0, draws = 0, draw = 0, slowDraw = 0, tap = 0, slowTap = 0;
+  const show = () => box.textContent = [`longest freeze: ${Math.round(gap)} ms`, `last tap answered in: ${Math.round(tap)} ms (worst ${Math.round(slowTap)})`,
+    `map redraws: ${draws}, last ${Math.round(draw)} ms (worst ${Math.round(slowDraw)})`, `shops kept: ${Object.keys(pins).length}, pins on screen: ${pinEls.size}`, `screen: ${innerWidth}x${innerHeight} @${devicePixelRatio}`].join('\n');
+  const watch = now => { if (last && !document.hidden) gap = Math.max(gap, now - last); last = now; frame = requestAnimationFrame(watch); };
+  // From the finger lifting to the next picture on screen after the app has answered it
+  const tapped = e => { const t = e.timeStamp; requestAnimationFrame(() => setTimeout(() => { tap = performance.now() - t; slowTap = Math.max(slowTap, tap); })); };
+  addEventListener('click', tapped, true); frame = requestAnimationFrame(watch);
+  const timer = setInterval(show, 500);
+  document.body.append(box); show();
+  return {drew:ms => { draws++; draw = ms; slowDraw = Math.max(slowDraw, ms); },
+    stop:() => { clearInterval(timer); cancelAnimationFrame(frame); removeEventListener('click', tapped, true); box.remove(); }};
+}
+$('mapNote').onclick = () => {
+  noteTaps = Date.now() - tappedAt < 800 ? noteTaps + 1 : 1; tappedAt = Date.now();
+  if (noteTaps < 3) return;
+  noteTaps = 0;
+  if (meter) { meter.stop(); meter = null; } else meter = startMeter();
+};
 $('mapBack').onclick = () => go('camera'); $('mapPicks').onclick = () => go('shops'); $('toMap').onclick = () => go('map');

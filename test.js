@@ -431,6 +431,12 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   assert((await p.getAttribute('#mapCard a', 'href')).startsWith('https://www.google.com/maps/search/')); assert.equal(await p.getAttribute('#mapCard a[href^=tel]', 'href'), 'tel:+84912345678');
   await p.click('#mapCard summary'); assert((await text('#mapCard')).includes('Monday: Open 24 hours')); await shot('22-map-card-hours');
   await shot('22-map-card'); await p.click('#mapCard .x');
+  // Speed readout: three taps on the credit line. Tapping a shop or the list doesn't redraw the streets.
+  const thrice = async () => { for (let i = 0; i < 3; i++) await p.click('#mapNote'); };
+  await p.waitForTimeout(400); await thrice(); const redraws = async () => (await text('#meter')).match(/map redraws: (\d+)/)[1];
+  await p.waitForTimeout(600); const drawsWas = await redraws();
+  await p.click('#mapCount'); await p.click('#mapList button:has-text("Chợ Mẫu")'); await p.click('#mapCard .x'); await p.waitForTimeout(700); assert.equal(await redraws(), drawsWas);
+  await shot('23-meter'); await thrice(); assert.equal(await p.locator('#meter').count(), 0);
   // Dragging moves the map and doesn't open a pin
   const pinAt = () => p.locator('.pin[aria-label^="Chợ Mẫu"]').boundingBox(); await p.waitForTimeout(200); const was = await pinAt();
   await p.mouse.move(was.x + 17, was.y + 17); await p.mouse.down(); await p.mouse.move(was.x - 43, was.y + 17, { steps: 5 });

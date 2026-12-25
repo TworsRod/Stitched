@@ -1,6 +1,6 @@
 # Stitched
 
-A phone web app for thrifting. Photograph clothes, shoes, accessories or a vintage find such as a knife, phone or clock, and it tells you what it is, roughly what it sells for in Singapore, and what to check before you trust the logo or maker's mark. It also finds second-hand markets and shops in a city.
+A phone web app for thrifting. Photograph clothes, shoes, accessories or a vintage find such as a knife, phone or clock, and it tells you what it is, roughly what it sells for in Singapore, and what to check before you trust the logo or maker's mark. It also finds second-hand markets and shops in a street, area or city: clothes by default, or shoes and bags, antiques or electronics.
 
 It runs as a private page inside Claude, so it uses your own Claude plan and has no server.
 

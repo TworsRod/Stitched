@@ -194,6 +194,21 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   assert.equal(await p.locator('#shopOut .in').first().inputValue(), 'Go early');
   await p.reload(); await ready(); await p.click('#toShops'); assert((await text('#shopOut')).includes('My market')); await p.click('#shopsBack');
 
+  // Other kinds of thing: clothes unless the menu or the words say otherwise, each with its own list
+  const snapshot = await p.evaluate(() => ({ ...localStorage }));
+  await p.click('#toShops'); assert.equal(await p.inputValue('#what'), 'clothes');
+  await p.selectOption('#what', 'antiques'); assert((await text('#shopOut')).includes('No antiques searched in Hanoi yet.')); assert((await p.getAttribute('#gmaps', 'href')).endsWith('antique+market')); await shot('12b-antiques-empty');
+  await reply(spots([s('Chợ Đồ Cổ Mẫu', 'https://blog.example/c')], ['https://blog.example/c']), { text: '{"spots":[]}' }); await p.click('#searchHere'); await p.getByText('Chợ Đồ Cổ Mẫu').waitFor(); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' });
+  assert((await p.evaluate(() => calls.at(-2).prompt)).includes('antiques and old collectables')); assert(!(await text('#shopOut')).includes('Shop B'));
+  await p.selectOption('#what', 'clothes'); t = await text('#shopOut'); assert(t.includes('Shop B') && !t.includes('Đồ Cổ'));
+  // Peeking at another kind while a search runs leaves the menu alone, and the results still land
+  await reply({ hang: true }, { text: '{"spots":[]}' }); await p.click('#searchAgain'); await p.selectOption('#what', 'shoes'); await p.selectOption('#what', 'electronics'); assert((await text('#shopMsg')).includes('for clothes'));
+  await p.evaluate(v => window.release(v), m1); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' }); assert.equal(await p.inputValue('#what'), 'electronics'); await p.selectOption('#what', 'clothes');
+  await reply(sure('Akihabara', { want: 'electronics' }), spots([s('Junk Mẫu', 'https://blog.example/j')], ['https://blog.example/j']), { text: '{"spots":[]}' }); await p.fill('#area', 'cameras in akihabara'); await p.click('#shopForm button'); await p.getByText('Junk Mẫu').waitFor(); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' });
+  assert.equal(await p.inputValue('#what'), 'electronics'); await shot('12c-electronics');
+  await p.reload(); await ready(); await p.click('#toShops'); assert.equal(await p.inputValue('#what'), 'clothes');
+  await p.evaluate(b => { localStorage.clear(); Object.assign(localStorage, b); }, snapshot); await p.reload(); await ready();
+
   // A misspelt street: nothing long is searched until the place is settled, then it may widen
   const calls = () => p.evaluate(() => window.calls.length), streets = [{ name: 'Jalan Tun Teja', city: 'Rawang', country: 'Malaysia', level: 'street' }, { name: 'Jalan Tun Teja', city: 'Melaka <b>x</b>', country: 'Malaysia', level: 'street' }];
   await p.click('#toShops'); let n = await calls();

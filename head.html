@@ -104,6 +104,8 @@ video{width:100%;height:100%;object-fit:cover;display:block}#finder{position:abs
 .in{width:100%;min-height:48px;border:1.5px solid var(--edge);border-radius:12px;padding:0 12px;background:#fff}
 .line{display:flex;gap:8px;margin-top:8px}.line .btn{flex:none}
 .lab{display:block;font-weight:700;margin-top:16px}
+.labline{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:0 8px;margin-top:16px}.labline .lab{margin:0}
+#what{height:44px;margin-block:-10px;margin-left:auto;border:0;background:none;color:var(--blue);font-weight:500;text-align:right;text-align-last:right}
 .offer{background:var(--fill);border-radius:14px;padding:12px 16px;margin-top:16px}.offer q{display:block;font-size:calc(var(--fs)*1.25);font-weight:700;margin:4px 0;quotes:none}
 .chk{display:flex;gap:12px;align-items:center;min-height:48px}.chk input{width:22px;height:22px;accent-color:var(--blue);margin:0}
 .wrap{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -229,11 +231,11 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
         <p id="convOut" role="status"></p>
       </details>
       <div class="wrap" id="cities"></div>
-      <form id="shopForm"><label class="lab" for="area">Street, area or city</label><div class="line"><input class="in" id="area" autocomplete="off" maxlength="80" enterkeyhint="search"><button class="btn main">Find</button></div></form>
+      <form id="shopForm"><div class="labline"><label class="lab" for="area">Street, area or city</label><select id="what" aria-label="What to look for"><option value="clothes">Clothes</option><option value="shoes">Shoes and bags</option><option value="antiques">Antiques</option><option value="electronics">Electronics</option></select></div><div class="line"><input class="in" id="area" autocomplete="off" maxlength="80" enterkeyhint="search"><button class="btn main">Find</button></div></form>
       <div id="shopMsg" role="status"></div>
       <div id="shopOut"></div>
       <details id="mine" hidden><summary><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add a spot you know</summary><form id="mineForm"><label class="soft small" for="mineName">Name, as it appears on the map</label><div class="line"><input class="in" id="mineName" autocomplete="off" maxlength="80"><button class="btn">Add</button></div></form></details>
-      <p class="src" style="margin-top:8px"><a href="https://www.google.com/maps/search/?api=1&amp;query=second+hand+clothes" target="_blank" rel="noopener noreferrer">See what's closest in Google Maps</a></p>
+      <p class="src" style="margin-top:8px"><a id="gmaps" href="https://www.google.com/maps/search/?api=1&amp;query=second+hand+clothes" target="_blank" rel="noopener noreferrer">See what's closest in Google Maps</a></p>
     </div>
     <div class="foot"><button class="btn" type="button" id="shopsBack">Back to camera</button></div>
   </section>

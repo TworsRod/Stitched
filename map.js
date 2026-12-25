@@ -56,7 +56,8 @@ function toPin(x) {
 
 let pins = load('pins', {}), view0 = load('mapView', null), picked = null, hidden = new Set(), mapSay = '', mapBusy = false, nextPage = null, sheetUp = false;
 let cam = null; // {lat, lon, s}: the middle of the screen, and pixels per degree of latitude
-const stretch = () => Math.cos(cam.lat * Math.PI / 180);
+const refLat = () => Math.round(cam.lat / 5) * 5; // the same squeeze for a whole region, so tiles keep lining up
+const stretch = () => Math.cos(refLat() * Math.PI / 180);
 const toXY = (lat, lon, w, ht) => [w / 2 + (lon - cam.lon) * stretch() * cam.s, ht / 2 - (lat - cam.lat) * cam.s];
 const km = (a, b, c, d) => 111.2 * Math.hypot(a - c, (b - d) * Math.cos(a * Math.PI / 180));
 function startCam() {
@@ -97,67 +98,102 @@ function cityPaths(key) {
   const out = {k, major:squares(m.major), minor:squares(m.minor), river:squares(m.river), water:area(m.water), park:area(m.park), names:m.names};
   paths.set(key, out); return out;
 }
-let drawing = 0, painted = null, settle = 0; // painted: where the camera was when the canvas was last drawn
-function drawSoon() { if (!drawing && mapUp) drawing = requestAnimationFrame(() => { drawing = 0; if (!slide()) timedDraw(); }); }
-const timedDraw = () => { const t = performance.now(); drawMap(); meter?.drew(performance.now() - t); };
-let held = false; // a finger is on the map
+/* The streets are drawn once, into square tiles at the zoom you're at. Dragging only slides them (a pinch stretches them
+   until it ends), and a tile already drawn isn't drawn again, so moving and tapping cost an iPhone next to nothing. */
+const T = 256, KEEP = 64; // tile size, and how many to hold: about 1 MB each on a phone
+const layers = new Map(); // the zoom on screen, and the one before it until the new one is drawn
+let drawing = 0, resting = 0, named = '', top_ = null, down = 0; // down: fingers on the map
+function drawSoon() { if (!drawing && mapUp) drawing = requestAnimationFrame(() => { drawing = 0; frame(); }); }
 const onMap = () => Object.values(pins).filter(p => !hidden.has(p.k));
-const PAD = 160; // the canvas runs this far past each edge of the screen (head.html has it too)
 const inReach = (w, ht, m) => onMap().map(p => [p, ...toXY(p.la, p.lo, w, ht)]).filter(([, x, y]) => x > -m && x < w + m && y > -m && y < ht + m) // m: how far off screen still counts
   .sort((a, b) => b[0].rc - a[0].rc);
-// Drawing every street is too slow to do on each frame of a drag, so move the finished picture and draw again once it rests.
-// False when the picture can't stand in: nothing drawn, another size, or, once the finger is off, too blurred or short of the edge.
-function slide() {
-  const box = $('mapView'), w = box.clientWidth, ht = box.clientHeight;
-  if (!painted || painted.w !== w || painted.ht !== ht) return false;
-  const k = cam.s / painted.s, [x, y] = toXY(painted.lat, painted.lon, w, ht), dx = x - w / 2, dy = y - ht / 2;
-  if (!held && (k > 1.6 || (w / 2 + PAD) * k - Math.abs(dx) < w / 2 || (ht / 2 + PAD) * k - Math.abs(dy) < ht / 2)) return false;
-  $('mapCanvas').style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
-  placePins(inReach(w, ht, 30));
-  // A tap moves nothing, so it needs no new drawing
-  if (k !== 1 || dx || dy) { clearTimeout(settle); settle = setTimeout(() => { painted = null; drawSoon(); }, 150); }
-  return true;
-}
-function drawMap() {
-  const box = $('mapView'), w = box.clientWidth, ht = box.clientHeight, c = $('mapCanvas'), dpr = Math.min(2, devicePixelRatio || 1);
-  if (!w || !cam) return;
-  const cw = Math.round((w + 2 * PAD) * dpr), ch = Math.round((ht + 2 * PAD) * dpr);
-  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
-  clearTimeout(settle); painted = {...cam, w, ht}; c.style.transform = '';
-  const g = c.getContext('2d', {alpha:false}), base = () => g.setTransform(dpr, 0, 0, dpr, dpr * PAD, dpr * PAD); // (0, 0) is the screen's corner
-  base(); g.fillStyle = '#f3f1ea'; g.fillRect(-PAD, -PAD, w + 2 * PAD, ht + 2 * PAD);
-  const ex = (w / 2 + PAD) / cam.s / stretch(), ey = (ht / 2 + PAD) / cam.s, seen = {w:cam.lon - ex, e:cam.lon + ex, s:cam.lat - ey, n:cam.lat + ey};
-  let drawn = false;
-  for (const [key, [, la, lo, [s, west, n, east]]] of Object.entries(PLACES)) {
-    if (seen.e < west || seen.w > east || seen.n < s || seen.s > n) continue;
+// Draws one tile, or returns null where no city has streets
+function drawTile(s, ref, i, j) {
+  const str = Math.cos(ref * Math.PI / 180), x0 = i * T, y0 = j * T, side = T + 1; // a pixel over, so no seams show
+  const seen = {w:x0 / s / str, e:(x0 + side) / s / str, n:-y0 / s, s:-(y0 + side) / s};
+  const here = Object.entries(PLACES).filter(([, [, , , [so, we, no, ea]]]) => !(seen.e < we || seen.w > ea || seen.n < so || seen.s > no));
+  let c = null, g;
+  for (const [key, [, la, lo]] of here) {
     const p = cityPaths(key); if (!p) continue;
-    drawn = true;
-    const [x, y] = toXY(la, lo, w, ht), sx = cam.s * stretch() / p.k / 1e5, sy = cam.s / 1e5;
-    g.setTransform(dpr * sx, 0, 0, dpr * sy, dpr * (x + PAD), dpr * (y + PAD));
-    g.lineCap = g.lineJoin = 'round';
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (!c) {
+      c = h('canvas', {width:Math.round(side * dpr), height:Math.round(side * dpr)});
+      g = c.getContext('2d', {alpha:false}); g.fillStyle = '#f3f1ea'; g.fillRect(0, 0, c.width, c.height); g.lineCap = g.lineJoin = 'round';
+    }
+    const x = lo * str * s - x0, y = -la * s - y0, sx = s * str / p.k / 1e5, sy = s / 1e5;
+    g.setTransform(dpr * sx, 0, 0, dpr * sy, dpr * x, dpr * y);
     g.fillStyle = '#cde6bd'; g.fill(p.park, 'evenodd'); g.fillStyle = '#a9d3ee'; g.fill(p.water);
-    const left = (-PAD - 10 - x) / sx, right = (w + PAD + 10 - x) / sx, top = (-PAD - 10 - y) / sy, bottom = (ht + PAD + 10 - y) / sy; // what the canvas shows, in the city's own units
-    const line = (parts, color, px) => { g.strokeStyle = color; g.lineWidth = px / sy; for (const {p, box} of parts) if (box[2] > left && box[0] < right && box[3] > top && box[1] < bottom) g.stroke(p); };
-    const big = Math.max(.5, Math.min(2.2, cam.s / 6000));
+    const left = (-10 - x) / sx, right = (side + 10 - x) / sx, up = (-10 - y) / sy, low = (side + 10 - y) / sy; // the tile, in the city's own units
+    const line = (parts, color, px) => { g.strokeStyle = color; g.lineWidth = px / sy; for (const {p, box} of parts) if (box[2] > left && box[0] < right && box[3] > up && box[1] < low) g.stroke(p); };
+    const big = Math.max(.5, Math.min(2.2, s / 6000));
     line(p.river, '#a9d3ee', 5 * big); line(p.minor, '#cbc8bf', 3 * big); line(p.major, '#d3c08a', 5 * big);
     line(p.minor, '#fff', 1.8 * big); line(p.major, '#ffe9a3', 3.4 * big);
   }
-  $('mapNote').textContent = drawn ? 'Streets © OpenStreetMap' : 'No street drawing here yet. Shops still show.';
-  // Pins, then the names that fit around them
-  base();
-  const at = inReach(w, ht, PAD);
-  const taken = [], clear = r => !taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
-  const write = (text, x, y, font, color) => {
-    g.font = font; const half = g.measureText(text).width / 2 + 3, r = [x - half, y - 8, x + half, y + 8];
-    if (!clear(r)) return; taken.push(r);
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3.5; g.strokeStyle = '#fff'; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
-  };
-  for (const [, x, y] of at) taken.push([x - 17, y - 17, x + 17, y + 17]);
-  for (const [p, x, y] of at) write(p.n.length > 28 ? p.n.slice(0, 27) + '…' : p.n, x, y + 27, '700 12px system-ui', '#111418');
-  for (const key of paths.keys()) for (const [name, lon, lat] of paths.get(key).names) {
-    const [x, y] = toXY(lat / 1e5, lon / 1e5, w, ht); if (x > -PAD && x < w + PAD && y > -PAD && y < ht + PAD && cam.s > 2500) write(name, x, y, '500 11px system-ui', '#6b7079');
+  if (c) { c.style.left = `${x0}px`; c.style.top = `${y0}px`; }
+  return c;
+}
+const drop = layer => { for (const c of layer.tiles.values()) if (c) c.width = 0; layer.el.remove(); }; // Safari frees a canvas's memory only when it's emptied
+// Slides the layers to the camera, then draws a few of the tiles still missing
+function frame() {
+  const box = $('mapView'), w = box.clientWidth, ht = box.clientHeight;
+  if (!w || !cam) return;
+  const ref = refLat(), pinching = down > 1;
+  const s = pinching && top_?.ref === ref ? top_.s : cam.s; // a pinch stretches what's there
+  const key = `${s}|${ref}`;
+  if (!layers.has(key)) {
+    for (const [old, l] of layers) if (l !== top_) { drop(l); layers.delete(old); }
+    layers.set(key, {el:h('div', {className:'mapLayer'}), s, ref, tiles:new Map(), i0:Math.floor(cam.lon * stretch() * s / T), j0:Math.floor(-cam.lat * s / T)});
   }
+  const layer = layers.get(key);
+  if (layer !== top_) { $('mapTiles').append(layer.el); top_ = layer; }
+  for (const l of layers.values()) {
+    const k = cam.s / l.s, str = Math.cos(l.ref * Math.PI / 180);
+    l.el.style.transform = `translate(${w / 2 + (l.i0 * T - cam.lon * str * l.s) * k}px, ${ht / 2 + (l.j0 * T + cam.lat * l.s) * k}px)${k === 1 ? '' : ` scale(${k})`}`;
+  }
+  // The tiles the screen needs, and a ring beyond it while no finger is down, so a drag has somewhere to go
+  const k = cam.s / s, cx = cam.lon * stretch() * s, cy = -cam.lat * s;
+  const range = m => [Math.floor((cx - (w / 2 + m) / k) / T), Math.floor((cx + (w / 2 + m) / k) / T), Math.floor((cy - (ht / 2 + m) / k) / T), Math.floor((cy + (ht / 2 + m) / k) / T)];
+  const [a, b, c, d] = range(0), [e, f, g, i_] = range(down ? 0 : 160), missing = [], wanted_ = new Set();
+  for (let i = e; i <= f; i++) for (let j = g; j <= i_; j++) {
+    const at = `${i},${j}`, shown = i >= a && i <= b && j >= c && j <= d; wanted_.add(at);
+    if (!layer.tiles.has(at)) missing.push({at, i, j, shown, far:Math.hypot((i + .5) * T - cx, (j + .5) * T - cy)});
+  }
+  missing.sort((p, q) => q.shown - p.shown || p.far - q.far);
+  for (const t of missing.splice(0, pinching ? 0 : down ? 1 : 2)) {
+    const began = performance.now(), tile = drawTile(s, ref, t.i, t.j);
+    layer.tiles.set(t.at, tile);
+    if (tile) { tile.style.left = `${(t.i - layer.i0) * T}px`; tile.style.top = `${(t.j - layer.j0) * T}px`; layer.el.append(tile); meter?.drew(performance.now() - began); }
+  }
+  for (const [at, tile] of layer.tiles) { if (layer.tiles.size <= KEEP) break; if (!wanted_.has(at)) { if (tile) { tile.width = 0; tile.remove(); } layer.tiles.delete(at); } }
+  if (!missing.some(t => t.shown) && !pinching) for (const [old, l] of layers) if (l !== layer) { drop(l); layers.delete(old); }
+  if (missing.length && !pinching) drawSoon();
+  $('mapNote').textContent = Object.values(PLACES).some(([, , , [so, we, no, ea]]) => Math.abs(cam.lat - (so + no) / 2) < (no - so) / 2 + ht / 2 / cam.s && Math.abs(cam.lon - (we + ea) / 2) < (ea - we) / 2 + w / 2 / cam.s / stretch()) ? 'Streets © OpenStreetMap' : 'No street drawing here yet. Shops still show.';
   placePins(inReach(w, ht, 30));
+  placeNames(w, ht);
+  $('mapNames').hidden = pinching; // names picked for another zoom would pile up mid-pinch
+  // Which names fit is worked out again once the map rests
+  const now = `${cam.lat},${cam.lon},${cam.s},${w},${ht},${paths.size}`;
+  if (now !== named && !down) { clearTimeout(resting); resting = setTimeout(() => { named = now; pickNames(w, ht); }, 120); }
+}
+let mapNames = []; // shop and district names on screen
+const placeNames = (w, ht) => { for (const n of mapNames) { const [x, y] = toXY(n.la, n.lo, w, ht); n.el.style.transform = `translate(${x}px, ${y + n.dy}px) translate(-50%, -50%)`; } };
+const nameRuler = document.createElement('canvas').getContext('2d');
+function pickNames(w, ht) {
+  const at = inReach(w, ht, 160), taken = at.map(([, x, y]) => [x - 17, y - 17, x + 17, y + 17]);
+  const clear = r => !taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
+  mapNames = [];
+  const write = (text, la, lo, dy, kind, font) => {
+    const [x, y] = toXY(la, lo, w, ht); nameRuler.font = font;
+    const half = nameRuler.measureText(text).width / 2 + 3, r = [x - half, y + dy - 8, x + half, y + dy + 8];
+    if (!clear(r)) return; taken.push(r);
+    mapNames.push({la, lo, dy, el:h('span', {className:kind, textContent:text})});
+  };
+  for (const [p] of at) write(p.n.length > 28 ? p.n.slice(0, 27) + '…' : p.n, p.la, p.lo, 27, 'shopName', '700 12px system-ui');
+  if (cam.s > 2500) for (const city of paths.values()) for (const [name, lon, lat] of city.names) {
+    const [x, y] = toXY(lat / 1e5, lon / 1e5, w, ht); if (x > -160 && x < w + 160 && y > -160 && y < ht + 160) write(name, lat / 1e5, lon / 1e5, 0, 'areaName', '500 11px system-ui');
+  }
+  $('mapNames').replaceChildren(...mapNames.map(n => n.el));
+  placeNames(w, ht);
 }
 const pinEls = new Map();
 function placePins(at) {
@@ -217,7 +253,7 @@ async function searchMap(options, then) {
     const found = list(one.data?.results).map(toPin).filter(Boolean);
     nextPage = one.data?.has_more && typeof one.data.next_cursor === 'string' ? {options:{...options, cursor:one.data.next_cursor}, then} : null;
     for (const p of found) { delete pins[p.id]; pins[p.id] = p; }
-    pins = Object.fromEntries(Object.entries(pins).slice(-400)); store('pins', pins); painted = null; // new names to draw
+    pins = Object.fromEntries(Object.entries(pins).slice(-400)); store('pins', pins); named = ''; // new names to fit
     tally('searches');
     mapSay = found.length ? '' : 'Google Maps listed nothing there.';
     then?.(found);
@@ -244,11 +280,11 @@ function findOnMap(typed) {
   const city = Object.values(PLACES).find(([name, , , , also]) => plain(name) === t || also.includes(t));
   picked = null; sheetUp = false; mapSay = '';
   if (city) { moveCam(city[1], city[2], 6000); nextPage = null; }
-  else if (shop && t.length > 2) { if (hidden.delete(shop.k)) painted = null; moveCam(shop.la, shop.lo, Math.max(cam.s, 20000)); picked = shop.id; }
+  else if (shop && t.length > 2) { if (hidden.delete(shop.k)) named = ''; moveCam(shop.la, shop.lo, Math.max(cam.s, 20000)); picked = shop.id; }
   else return searchMap({query:`${wanted()} in ${typed}`}, fit);
   paintMap();
 }
-function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; painted = null; paintMap(); }
+function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; named = ''; paintMap(); }
 
 /* Drag, pinch, wheel and arrow keys */
 {
@@ -256,7 +292,7 @@ function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; pai
   let moved = 0;
   const mid = () => { const [a, b = a] = [...fingers.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
   const local = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  box.addEventListener('pointerdown', e => { if (!fingers.size) moved = 0; fingers.set(e.pointerId, local(e)); held = true; });
+  box.addEventListener('pointerdown', e => { if (!fingers.size) moved = 0; fingers.set(e.pointerId, local(e)); down = fingers.size; });
   box.addEventListener('pointermove', e => {
     if (!fingers.has(e.pointerId)) return;
     const [x0, y0, d0] = mid(); fingers.set(e.pointerId, local(e)); const [x, y, d] = mid();
@@ -265,7 +301,7 @@ function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; pai
     if (!box.hasPointerCapture(e.pointerId)) box.setPointerCapture(e.pointerId);
     panBy(x - x0, y - y0); if (d0 && d) zoomAt(d / d0, x, y);
   });
-  const lift = e => { if (fingers.delete(e.pointerId) && !fingers.size) { held = false; if (moved >= 6) paintMap(); } };
+  const lift = e => { if (!fingers.delete(e.pointerId)) return; down = fingers.size; if (!down && moved >= 6) paintMap(); };
   box.addEventListener('pointerup', lift); box.addEventListener('pointercancel', lift); box.addEventListener('lostpointercapture', lift);
   box.addEventListener('click', e => { if (moved >= 6) { e.stopPropagation(); e.preventDefault(); } }, true);
   box.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY / 400), ...local(e)); }, {passive:false});
@@ -280,24 +316,36 @@ $('mapForm').onsubmit = e => { e.preventDefault(); const v = $('mapFind').value.
 $('mapCount').onclick = () => { sheetUp = !sheetUp; picked = null; paintMap(); };
 $('mapFilterBtn').onclick = () => { const show = $('mapFilter').hidden; $('mapFilter').hidden = !show; $('mapFilterBtn').setAttribute('aria-expanded', show); };
 $('mapFilter').append(...Object.entries(KINDS).map(([k, [name, color]]) => {
-  const b = h('button', {type:'button', className:'chip', onclick:() => { hidden.has(k) ? hidden.delete(k) : hidden.add(k); b.setAttribute('aria-pressed', !hidden.has(k)); painted = null; paintMap(); }}, h('i', {style:'background:' + color}), name);
+  const b = h('button', {type:'button', className:'chip', onclick:() => { hidden.has(k) ? hidden.delete(k) : hidden.add(k); b.setAttribute('aria-pressed', !hidden.has(k)); named = ''; paintMap(); }}, h('i', {style:'background:' + color}), name);
   b.setAttribute('aria-pressed', true); return b;
 }));
 /* Speed readout, to see what's slow on a real phone. Tap the line crediting OpenStreetMap three times to show or hide it. */
 let meter = null, noteTaps = 0, tappedAt = 0;
 function startMeter() {
-  const box = h('pre', {id:'meter', style:'position:fixed;z-index:99;left:8px;top:30%;max-width:80%;margin:0;padding:8px 10px;border-radius:10px;background:#111418e6;color:#fff;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;pointer-events:none'});
-  let last = 0, frame = 0, gap = 0, draws = 0, draw = 0, slowDraw = 0, tap = 0, slowTap = 0;
-  const show = () => box.textContent = [`longest freeze: ${Math.round(gap)} ms`, `last touch answered in: ${Math.round(tap)} ms (worst ${Math.round(slowTap)})`,
-    `map redraws: ${draws}, last ${Math.round(draw)} ms (worst ${Math.round(slowDraw)})`, `shops kept: ${Object.keys(pins).length}, pins on screen: ${pinEls.size}`, `screen: ${innerWidth}x${innerHeight} @${devicePixelRatio}`].join('\n');
-  const watch = now => { if (last && !document.hidden) gap = Math.max(gap, now - last); last = now; frame = requestAnimationFrame(watch); };
+  const text = h('span'), camBtn = h('button', {type:'button', style:'display:block;min-height:44px;margin-top:4px;padding:0 12px;border:0;border-radius:8px;pointer-events:auto', textContent:'Test: stop the camera'});
+  const box = h('div', {id:'meter', style:'position:fixed;z-index:99;left:8px;top:30%;max-width:85%;padding:8px 10px;border-radius:10px;background:#111418e6;color:#fff;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;pointer-events:none'}, text, camBtn);
+  let last = 0, frame = 0, gap = 0, tiles = 0, slowTile = 0, tap = 0, slowTap = 0, drag = null, lastDrag = 'none yet';
+  const camera = () => { const t = stream?.getVideoTracks()[0]; return t ? `${t.readyState}, ${t.enabled ? 'on' : 'disabled'}` : 'stopped'; };
+  const show = () => text.textContent = [`last drag: ${lastDrag}`, `longest freeze: ${Math.round(gap)} ms`, `last touch answered in: ${Math.round(tap)} ms (worst ${Math.round(slowTap)})`,
+    `tiles drawn: ${tiles} (slowest ${Math.round(slowTile)} ms)`, `camera: ${camera()}`, `shops kept: ${Object.keys(pins).length}, pins on screen: ${pinEls.size}`, `screen: ${innerWidth}x${innerHeight} @${devicePixelRatio}`].join('\n');
+  const watch = now => { if (last && !document.hidden) gap = Math.max(gap, now - last); if (drag) { drag.frames++; drag.gap = Math.max(drag.gap, now - last); } last = now; frame = requestAnimationFrame(watch); };
+  // While a finger moves: how often the screen refreshed, how often the phone reported the finger, and the longest hitch
+  const moving = () => { drag ||= {began:performance.now(), frames:0, moves:0, gap:0}; drag.moves++; };
   // From the finger lifting to the next picture on screen after the app has answered it
-  const tapped = e => { const t = e.timeStamp; requestAnimationFrame(() => setTimeout(() => { tap = performance.now() - t; slowTap = Math.max(slowTap, tap); })); };
-  addEventListener('pointerup', tapped, true); frame = requestAnimationFrame(watch);
+  const lifted = e => {
+    const t = e.timeStamp; requestAnimationFrame(() => setTimeout(() => { tap = performance.now() - t; slowTap = Math.max(slowTap, tap); }));
+    const sec = drag && (performance.now() - drag.began) / 1000;
+    if (sec > .2) lastDrag = `${Math.round(drag.frames / sec)} frames/s, ${Math.round(drag.moves / sec)} touches/s, hitch ${Math.round(drag.gap)} ms`;
+    drag = null; show();
+  };
+  const on = [['pointermove', moving], ['pointerup', lifted], ['pointercancel', lifted]];
+  for (const [type, fn] of on) addEventListener(type, fn, true);
+  camBtn.onclick = () => { closeCamera(); sync(); show(); };
+  frame = requestAnimationFrame(watch);
   const timer = setInterval(show, 500);
   document.body.append(box); show();
-  return {drew:ms => { draws++; draw = ms; slowDraw = Math.max(slowDraw, ms); },
-    stop:() => { clearInterval(timer); cancelAnimationFrame(frame); removeEventListener('pointerup', tapped, true); box.remove(); }};
+  return {drew:ms => { tiles++; slowTile = Math.max(slowTile, ms); },
+    stop:() => { clearInterval(timer); cancelAnimationFrame(frame); for (const [type, fn] of on) removeEventListener(type, fn, true); box.remove(); }};
 }
 $('mapNote').onclick = () => {
   noteTaps = Date.now() - tappedAt < 800 ? noteTaps + 1 : 1; tappedAt = Date.now();

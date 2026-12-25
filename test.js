@@ -433,16 +433,19 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await shot('22-map-card'); await p.click('#mapCard .x');
   // Speed readout: three taps on the credit line. Tapping a shop or the list doesn't redraw the streets.
   const thrice = async () => { for (let i = 0; i < 3; i++) await p.click('#mapNote'); };
-  await p.waitForTimeout(400); await thrice(); const redraws = async () => (await text('#meter')).match(/map redraws: (\d+)/)[1];
+  await p.waitForTimeout(400); await thrice(); const redraws = async () => (await text('#meter')).match(/tiles drawn: (\d+)/)[1];
   await p.waitForTimeout(600); const drawsWas = await redraws();
   await p.click('#mapCount'); await p.click('#mapList button:has-text("Chợ Mẫu")'); await p.click('#mapCard .x'); await p.waitForTimeout(700); assert.equal(await redraws(), drawsWas);
   assert(!/answered in: 0 ms \(worst 0\)/.test(await text('#meter')));
+  assert((await text('#meter')).includes('camera: live, disabled'));
+  // The readout's camera test stops it for real, and leaving the map opens it again
+  await p.click('#meter button'); assert((await text('#meter')).includes('camera: stopped')); await p.click('#mapBack'); await ready(); await p.click('#toShops'); await p.waitForTimeout(600);
+  assert((await text('#meter')).includes('camera: live, disabled'));
   await shot('23-meter'); await thrice(); assert.equal(await p.locator('#meter').count(), 0);
   // Dragging moves the map and doesn't open a pin
   const pinAt = () => p.locator('.pin[aria-label^="Chợ Mẫu"]').boundingBox(); await p.waitForTimeout(200); const was = await pinAt();
   await p.mouse.move(was.x + 17, was.y + 17); await p.mouse.down(); await p.mouse.move(was.x - 43, was.y + 17, { steps: 5 });
-  await p.waitForFunction(() => document.querySelector('#mapCanvas').style.transform.startsWith('translate(-')); // the drawn picture slides with the finger
-  await p.waitForFunction(() => !document.querySelector('#mapCanvas').style.transform); // and is drawn again once the finger rests
+  await p.waitForFunction(x => Math.abs(document.querySelector('.pin[aria-label^="Chợ Mẫu"]').getBoundingClientRect().x - x) < 3, was.x - 60); // moves with the finger
   await p.mouse.up(); await p.waitForTimeout(200);
   assert(Math.abs((await pinAt()).x - (was.x - 60)) < 3); assert(!await vis('#mapCard'));
   await pinch(2); assert(await vis('#map'));

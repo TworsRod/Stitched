@@ -137,7 +137,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.stats div{background:var(--fill);border-radius:12px;padding:10px}.stats small{display:block;font-size:12px;color:var(--soft)}.stats b{font-variant-numeric:tabular-nums}
 #growth svg{display:block;width:100%;margin-top:12px}#growth{margin-bottom:4px}#taste{margin-top:12px;font-weight:700}
 #map{inset:0;border-radius:0;background:#f3f1ea}#map::before{display:none}
-#mapView{position:absolute;inset:0;padding:0;overflow:hidden;overflow:clip;touch-action:none;overscroll-behavior:none}#mapCanvas{position:absolute;left:-160px;top:-160px;width:calc(100% + 320px);height:calc(100% + 320px);will-change:transform}
+#mapView{position:absolute;inset:0;padding:0;overflow:hidden;overflow:clip;touch-action:none;overscroll-behavior:none}#mapTiles,#mapNames{position:absolute;inset:0;pointer-events:none}.mapLayer{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}.mapLayer canvas{position:absolute;width:257px;height:257px}#mapNames span{position:absolute;left:0;top:0;white-space:nowrap;line-height:16px;-webkit-text-stroke:3.5px #fff;paint-order:stroke fill;font:500 11px system-ui;color:#6b7079}#mapNames .shopName{font:700 12px system-ui;color:var(--ink)}
 .pin{will-change:transform;position:absolute;left:0;top:0;width:34px;height:34px;margin:-17px;padding:0;border:2px solid #fff;border-radius:50%;color:#fff;display:grid;place-items:center;box-shadow:0 2px 5px #11141855}
 .pin>span:not([style]){position:absolute;right:-8px;top:-10px;font-size:15px}.pin.on{outline:3px solid var(--ink);z-index:1}
 #mapTop{z-index:2;position:absolute;inset:calc(var(--top) + 12px) 12px auto;display:grid;justify-items:center;gap:10px;pointer-events:none}#mapTop>*{pointer-events:auto}
@@ -267,7 +267,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
 
   <section class="sheet" id="map" role="dialog" aria-labelledby="mapT" hidden>
     <h1 class="sr" id="mapT" tabindex="-1">Shop map</h1>
-    <div class="body" id="mapView" tabindex="0" role="application" aria-label="Map of shops. Drag to move, pinch to zoom, or use the arrow keys."><canvas id="mapCanvas" aria-hidden="true"></canvas><div id="mapPins"></div></div>
+    <div class="body" id="mapView" tabindex="0" role="application" aria-label="Map of shops. Drag to move, pinch to zoom, or use the arrow keys."><div id="mapTiles" aria-hidden="true"></div><div id="mapNames" aria-hidden="true"></div><div id="mapPins"></div></div>
     <div id="mapTop">
       <div class="mapRow"><button type="button" class="mapBtn" id="mapBack" aria-label="Back to camera"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
         <form id="mapForm"><input id="mapFind" autocomplete="off" maxlength="80" enterkeyhint="search" placeholder="Search stores or cities" aria-label="Search stores or cities"></form>

@@ -268,6 +268,7 @@ function tip(title, text, hint) { // closing a hint puts it away for good; anyth
   $('tip').hidden = false; $('tip').className = text ? 'err' : '';
   $('tip').replaceChildren(...(text ? [icon('alert'), h('div', {}, h('b', {textContent:title}), h('p', {textContent:text})), x] : hint ? [title, x] : [title]));
 }
+const SHOTS = ['Snap the whole thing, then any label or maker’s mark', 'Now the brand label or maker’s mark', 'Next, the care tag or serial number', 'Last, any wear: marks, holes, stitching'];
 function removePhoto(i) {
   URL.revokeObjectURL(it.photos[i].url); it.photos.splice(i, 1); it.msg = null;
   if (!it.photos.length && !it.res) { it.asks = []; it.price = ''; it.hint = ''; }
@@ -275,6 +276,8 @@ function removePhoto(i) {
   ($('strip').children[i] || $('strip').lastElementChild || $('shutter')).focus({preventScroll:true});
 }
 const label = t => t.ctl && !t.res ? 'Pricing' : t.msg && !(t === it && t.res) ? "Didn't finish" : !t.res && openAsk(t) ? 'Needs a photo' : t.res ? range(t.res.d.low_sgd, t.res.d.high_sgd, sgd) : `${t.photos.length} photo${t.photos.length === 1 ? '' : 's'}`;
+// Something new pops in once, not again each time the screen is redrawn
+const shown = new WeakSet(), fresh = x => shown.has(x) ? '' : (shown.add(x), ' new');
 function sync() {
   const n = it.photos.length, live = !!stream, bad = it.photos.some(p => p.bad), busy = running();
   video.hidden = $('finder').hidden = !live; $('nocam').hidden = live || opening || !native || !!n || !!it.msg; // the card would sit under the photos
@@ -286,7 +289,7 @@ function sync() {
   $('gallery').disabled = !!it.ctl || full(); $('galleryBtn').classList.toggle('off', $('gallery').disabled);
   $('strip').replaceChildren(...it.photos.map((p, i) => {
     const x = h('button', {type:'button', disabled:!!it.ctl, onclick:() => removePhoto(i)}, icon('x')); x.setAttribute('aria-label', `Remove photo ${i + 1}${p.bad ? ', needs retaking' : ''}`);
-    return h('div', {className:p.bad ? 'ph bad' : 'ph'}, h('img', {src:p.url, alt:`Photo ${i + 1}`}), x, p.bad && h('small', {textContent:'Retake'}));
+    return h('div', {className:'ph' + (p.bad ? ' bad' : '') + fresh(p)}, h('img', {src:p.url, alt:`Photo ${i + 1}`}), x, p.bad && h('small', {textContent:'Retake'}));
   }));
   const force = bad || (!it.res && !!openAsk(it));
   $('fresh').hidden = !n && !it.res; $('fresh').disabled = !!it.adding;
@@ -294,14 +297,14 @@ function sync() {
   $('go').textContent = force ? 'Price it anyway' : `Get price from ${n} photo${n === 1 ? '' : 's'}`;
   // Other items: priced, or still being priced
   $('items').replaceChildren(...[...(it.res || it.ctl ? [it] : []), ...others].map(t => {
-    const b = h('button', {type:'button', className:'pill', onclick:() => openItem(t)}, t.photos[0] && h('img', {src:t.photos[0].url, alt:''}), t.ctl && h('i', {className:'spin'}), h('span', {textContent:label(t)}));
+    const b = h('button', {type:'button', className:'pill' + (t.res && !t.ctl ? fresh(t) : ''), onclick:() => openItem(t)}, t.photos[0] && h('img', {src:t.photos[0].url, alt:''}), t.ctl && h('i', {className:'spin'}), h('span', {textContent:label(t)}));
     b.setAttribute('aria-label', `${t.res ? String(t.res.d.item) + ', ' : ''}${label(t)}. Open`); return b;
   }));
   if (it.msg) tip(...it.msg);
   else if (busy >= MAX_RUNNING && n) tip('Two prices are still coming. This one can go next');
   else if (full()) tip(`${maxPhotos} photos is the most Claude can take. Tap one to remove it`);
   else if (opening && !live) tip('Starting the camera. Allow it if asked');
-  else if (live && n < 4 && !load('noHint', false)) tip(n ? 'Marks, labels and wear help most' : 'Snap the whole thing, then any label or maker’s mark', '', true);
+  else if (live && n < 4 && !load('noHint', false)) tip(SHOTS[n], '', true);
   else $('tip').hidden = true;
   if (view === 'closer') paintCloser();
   if (view === 'wait') paintWait();
@@ -309,10 +312,20 @@ function sync() {
   $('thumbs').hidden = view !== 'result' || !n;
   if (view === 'result') $('thumbs').replaceChildren(...it.photos.slice(0, 5).map((p, i) => h('img', {src:p.url, alt:`Your photo ${i + 1}`})));
 }
+const SHEETS = ['closer', 'wait', 'result', 'shops', 'finds'];
+function leave(s, how) {
+  clearTimeout(s.leaveTimer); s.classList.remove('leaving', 'under');
+  if (how) { s.classList.add(how); s.leaveTimer = setTimeout(() => leave(s), how === 'leaving' ? 200 : 300); }
+}
 function go(name) {
+  const was = view;
   view = name;
+  for (const v of SHEETS) if (v !== was) leave($(v)); // an older sheet still sliding mustn't show through
   if (name !== 'result') $('cur').value = home;
-  for (const v of ['closer', 'wait', 'result', 'shops', 'finds']) $(v).hidden = v !== name;
+  for (const v of SHEETS) $(v).hidden = v !== name;
+  // The sheet you leave slides off, or waits behind the new one so the camera doesn't flash through
+  if (SHEETS.includes(name)) leave($(name));
+  if (was !== name && SHEETS.includes(was)) leave($(was), name === 'camera' ? 'leaving' : 'under');
   $('corners').hidden = name !== 'closer';
   $('controls').inert = name !== 'camera'; $('controls').style.visibility = name === 'camera' ? '' : 'hidden';
   if (name === 'result') { $('hint').value = it.hint; paintResult(); }
@@ -329,7 +342,7 @@ function park() { // set the current item aside
   if (it.ctl || it.res || it.photos.length || it.adding) others.unshift(it);
   // Keep the two newest priced items, and three you haven't had an answer on: their photos can't be got back
   const done = t => t.res && !t.msg, idle = others.filter(t => !t.ctl);
-  for (const t of [...idle.filter(done).slice(2), ...idle.filter(t => !done(t)).slice(3)]) { t.photos.forEach(p => URL.revokeObjectURL(p.url)); others.splice(others.indexOf(t), 1); }
+  for (const t of [...idle.filter(done).slice(2), ...idle.filter(t => !done(t)).slice(3)]) { t.photos.forEach(p => URL.revokeObjectURL(p.url)); URL.revokeObjectURL(t.res?.card); others.splice(others.indexOf(t), 1); }
 }
 function openItem(t) { if (t !== it) { others = others.filter(o => o !== t); park(); it = t; place(t); } else go(t.res ? 'result' : 'wait'); }
 function nextItem() { park(); it = newItem(); go('camera'); $('shutter').focus({preventScroll:true}); }
@@ -358,7 +371,7 @@ for (const [name, away] of Object.entries(PUT_AWAY)) {
   s.addEventListener('touchend', e => {
     if (by <= 90 && !(by > 30 && by > (e.timeStamp - at) / 2)) return settle(); // far enough, or a quick flick
     from = null; by = 0; s.style.transition = 'transform .18s ease-in'; s.style.transform = 'translateY(100%)';
-    setTimeout(() => { rest(); if (view === name) away(); }, 180); // the price may have arrived meanwhile: then stay
+    setTimeout(() => { if (view === name) away(); leave(s); rest(); }, 180); // the price may have arrived meanwhile: then stay
   });
   s.addEventListener('touchcancel', settle);
 }
@@ -377,7 +390,8 @@ function paintCloser() {
 $('closerGo').onclick = () => check(it); $('closerBack').onclick = () => go(it.res ? 'result' : 'camera');
 const STEPS = ['Reading labels and marks', 'Checking it over', 'Working out a rough price'];
 function paintWait() {
-  $('steps').replaceChildren(...STEPS.map((s, i) => h('li', {className:i > it.step ? 'soft' : ''}, i < it.step ? icon('check') : h('i', {className:i === it.step ? 'spin' : 'dot'}), s)));
+  if ($('steps').dataset.s !== String(it.step)) $('steps').replaceChildren(...STEPS.map((s, i) => h('li', {className:i > it.step ? 'soft' : ''}, i < it.step ? icon('check') : h('i', {className:i === it.step ? 'spin' : 'dot'}), s)));
+  $('steps').dataset.s = it.step;
   $('next').hidden = running() >= MAX_RUNNING;
   $('waitPics').replaceChildren(...it.photos.slice(0, 5).map((p, i) => h('img', {src:p.url, alt:`Your photo ${i + 1}`})));
   tick();
@@ -443,7 +457,8 @@ Step 3. Date it. Useful clues: a US union label that says AFL-CIO is from 1955 o
 Step 4. Estimate the typical second-hand resale value in this condition, in SGD, for Singapore, from what you know. If it isn't traded there, use US resale value converted to SGD. Also estimate what a piece like this usually costs in second-hand markets and thrift shops in ${where(at)}, in ${at}. If you doubt it's real, value it as if real. If photos can't show whether it works, value it as working and say so in "price_reason". Units per 1 SGD: ${JSON.stringify(RATES)}.
 
 Reply with only this JSON, keys in this order, in plain British English with short phrases:
-{"kind":"clothing|shoes|bag|accessory|watch_clock|knife|electronics|other","item":"brand or maker and what it is, under 9 words","sure":"high|medium|low","describe":"everything a person would need to find the same item in a search: brand or maker, model or line, style code, what it is, colour, materials, size or dimensions, era, marks","query":"3 to 6 words to type into a resale site","checks":[{"what":"part checked, such as Horse logo, Neck label, Care tag, Stitching","result":"ok|doubt|wrong|not_seen","note":"what you saw and where to look, under 20 words"}],"labels_seen":false,"authenticity":"no_warning_signs|some_doubts|likely_fake|cannot_tell|unbranded","era":"vintage or modern, approximate years, and the clue","origin":"where the maker is from and where this was made","material":"","condition":"visible wear, and what to check by hand","size":"size on the tag and whose sizing it is, or blade length or dimensions if you can judge them, or empty","fit":"${load('sizes', '') ? 'for something worn, whether it should fit someone whose sizes are ' + JSON.stringify(load('sizes', '')).slice(1, -1).replace(/"/g, "'") + ', and the one measurement to check, else empty' : 'empty'}","shop_price":{"amount":0,"currency":"code"},"low_sgd":0,"high_sgd":0,"market":"SG|US|other","price_reason":"why this range, one or two sentences","thrift_low":0,"thrift_high":0,"haggle":{"local":"one short, friendly line in the language spoken there that offers {amount} for it","say":"how to say it in simple English sounds, with {amount}","means":"what it means, with {amount}"}}
+{"kind":"clothing|shoes|bag|accessory|watch_clock|knife|electronics|other","item":"brand or maker and what it is, under 9 words","sure":"high|medium|low","describe":"everything a person would need to find the same item in a search: brand or maker, model or line, style code, what it is, colour, materials, size or dimensions, era, marks","query":"3 to 6 words to type into a resale site","checks":[{"what":"part checked, such as Horse logo, Neck label, Care tag, Stitching","result":"ok|doubt|wrong|not_seen","note":"what you saw and where to look, under 20 words"}],"labels_seen":false,"authenticity":"no_warning_signs|some_doubts|likely_fake|cannot_tell|unbranded","era":"vintage or modern, approximate years, and the clue","origin":"where the maker is from and where this was made","material":"","condition":"visible wear, and what to check by hand","size":"size on the tag and whose sizing it is, or blade length or dimensions if you can judge them, or empty","fit":"${load('sizes', '') ? 'for something worn, whether it should fit someone whose sizes are ' + JSON.stringify(load('sizes', '')).slice(1, -1).replace(/"/g, "'") + ', and the one measurement to check, else empty' : 'empty'}","shop_price":{"amount":0,"currency":"code"},"low_sgd":0,"high_sgd":0,"market":"SG|US|other","price_reason":"why this range, one or two sentences","thrift_low":0,"thrift_high":0,"haggle":{"local":"one short, friendly line in the language spoken there that offers {amount} for it","say":"how to say it in simple English sounds, with {amount}","means":"what it means, with {amount}"},"grade":"Pristine|Good|Fair|Distressed|Thrashed, from the wear visible","grade_factors":[1,1,1,1,1],"decade":"such as 1990s, or empty","rarity":"common|uncommon|rare|very_rare, or empty if you can't judge","story":"at most two short sentences on where this design or model comes from, only what you are sure of, else empty"}
+"grade_factors" is what this item would sell for in each grade, Pristine first and Thrashed last, as a multiple of its value in the grade you gave (that one is 1).
 "labels_seen" is true only if the photos show, readably, what identifies the genuine article: clothing, both the brand label and the care or code tag; shoes and bags, the inside label and the serial or date code; anything else, the maker's mark, signature, serial or model plate. Use 3 to 6 checks and include the parts that matter for this brand but weren't photographed, as not_seen. shop_price is only for a price tag you can read in the photos, else amount 0. Write a tag like "350k" as 350000. Use "Can't tell" where the photos don't show it.`;
 }
 // What a connector answered. A long answer can arrive as an attached file, not as the payload.
@@ -580,7 +595,7 @@ async function check(t) {
     t.saved = ''; t.saveMsg = ''; t.lookMsg = '';
     const auto = !!c.limits.webSearch && d.high_sgd >= DEAR;
     t.res = {d, id:Date.now(), listings:[], cur:at, city:trip && (!trip.cur || trip.cur === at) ? trip.city : '', searching:auto, searched:false, canList:!!c.limits.webSearch, unchecked:!!wants || skipped, row:same && old.row || '', rowItem:same && old.rowItem || '', when:same && old.when || '', note:c.limits.webSearch ? '' : "Web search isn't available in this view, so this is Claude's own estimate."};
-    remember(t); show('result');
+    URL.revokeObjectURL(old?.card); remember(t); show('result');
     if (auto) await search(t, c.sample, mine.signal);
     if (live()) log(t);
   } catch (e) {
@@ -639,7 +654,7 @@ async function lookUp(t) {
 }
 $('go').onclick = () => check(it);
 // The last price survives a reload. Photos are never stored.
-function remember(t) { store('last', {res:{...t.res, searching:false, note:t.res.searching ? UNSEARCHED : t.res.note}, price:t.price, priceCur:t.priceCur, bought:t.bought, paid:t.paid, saved:t.saved === 'done' ? 'done' : '', savedRow:t.savedRow, savedKey:t.savedKey, savedMark:t.savedMark}); }
+function remember(t) { store('last', {res:{...t.res, card:'', cardKey:'', cardErr:false, searching:false, note:t.res.searching ? UNSEARCHED : t.res.note}, price:t.price, priceCur:t.priceCur, bought:t.bought, paid:t.paid, saved:t.saved === 'done' ? 'done' : '', savedRow:t.savedRow, savedKey:t.savedKey, savedMark:t.savedMark}); }
 // Updates the stored copy only if it's this item
 const keep = t => { if (t.res && load('last', null)?.res?.id === t.res.id) remember(t); };
 
@@ -684,11 +699,82 @@ const MARK = {__proto__:null, ok:['check', ''], doubt:['alert', 'warn'], wrong:[
 // Claude sometimes writes "Likely fake" or "Wrong". Read it as meant, or a warning would vanish.
 const word = x => String(x || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
 const auth = x => { const k = word(x); return k === 'cannot_tell' || k in AUTH ? k : ''; };
+const GRADES = ['Pristine', 'Good', 'Fair', 'Distressed', 'Thrashed'];
+const RARITY = {__proto__:null, common:'Common', uncommon:'Uncommon', rare:'Rare', very_rare:'Very rare'};
+const gradeOf = d => GRADES.findIndex(g => word(g) === word(d.grade));
+const decadeOf = d => String(d.decade || String(d.era || '').match(/(?:19|20)\d\ds?/)?.[0] || '').slice(0, 14);
+// The fake check in two words, never kinder than the full one below
+function checkTile({d, unchecked}) {
+  const k = d.authenticity;
+  if (k === 'likely_fake') return ['Looks fake', 'bad'];
+  if (k === 'some_doubts') return ['Some doubts', 'warn'];
+  if (k === 'unbranded') return ['No brand', ''];
+  if (unchecked) return ['Needs close-up', ''];
+  return [k === 'no_warning_signs' ? 'No warnings' : 'Can’t tell', ''];
+}
+const unsureReal = ({d, unchecked}) => ['likely_fake', 'some_doubts'].includes(d.authenticity) || (!!unchecked && d.authenticity !== 'unbranded');
+// What each grade would sell for. Only shown when the figures make sense: worse wear never sells for more.
+function gradePrice(d, i) {
+  const f = list(d.grade_factors).map(Number), at = gradeOf(d);
+  if (at < 0 || f.length !== 5 || !f.every((x, k) => x > 0 && x <= 10 && (!k || x <= f[k - 1]))) return '';
+  return range(d.low_sgd, d.high_sgd, n => sgd(i === at ? n : down2(n * f[i] / f[at])));
+}
+function paintTiles(t) {
+  const {d} = t.res, at = gradeOf(d), [check, tone] = checkTile(t.res), priced = at >= 0 && !!gradePrice(d, at);
+  const jump = id => () => $(id)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'start'});
+  const tile = (id, name, value, props = {}) => value && h('button', {type:'button', id, className:'tile ' + (props.tone || ''), disabled:!props.onclick, onclick:props.onclick || null}, h('small', {textContent:name}), h('b', {textContent:value}));
+  const open = priced && !!t.res.grades, pick = t.res.pick ?? at;
+  const condition = tile('tGrade', 'Condition', at < 0 ? '' : GRADES[at], priced ? {onclick:() => { t.res.grades = !open; t.res.pick = at; paintResult(); }} : {});
+  if (condition && priced) condition.setAttribute('aria-expanded', open);
+  $('tiles').replaceChildren(...[tile('tCheck', d.authenticity === 'no_warning_signs' && !t.res.unchecked ? 'Not proof' : 'Fake check', check, {tone, onclick:jump('checkHead')}), condition, tile('tEra', 'Era', decadeOf(d), {onclick:jump('factsHead')}), tile('tRare', 'Rarity, a guess', RARITY[word(d.rarity)])].filter(Boolean));
+  $('grades').hidden = !open;
+  if (!open) return $('grades').replaceChildren();
+  $('grades').replaceChildren(h('div', {className:'seg'}, ...GRADES.map((g, i) => { const b = h('button', {type:'button', id:'g' + i, textContent:g, onclick:() => { t.res.pick = i; paintResult(); $('say').textContent = $('grades').querySelector('p b').textContent; }}); b.setAttribute('aria-pressed', i === pick); return b; })),
+    h('p', {}, h('b', {textContent:`${GRADES[pick]}: about ${gradePrice(d, pick)}${unsureReal(t.res) ? ' if real' : ''}`})),
+    h('p', {className:'soft small', textContent:`Claude’s estimate${pick === at ? ', in the condition it saw' : ''}. The verdict and pay-up-to don’t change.`}));
+}
+// A picture to send a friend. It carries the same warnings as the result.
+async function shareCard(t) {
+  const {d} = t.res, c = h('canvas', {width:1080, height:1350}), x = c.getContext('2d'), [check, tone] = checkTile(t.res);
+  x.fillStyle = '#111c36'; x.fillRect(0, 0, 1080, 1350);
+  const top = t.photos[0] ? 840 : 260;
+  if (t.photos[0]) {
+    const img = new Image(); img.src = t.photos[0].url; await img.decode();
+    const k = Math.max(1080 / img.naturalWidth, top / img.naturalHeight), w = 1080 / k, ht = top / k;
+    x.drawImage(img, (img.naturalWidth - w) / 2, (img.naturalHeight - ht) / 2, w, ht, 0, 0, 1080, top);
+  }
+  let y = top + 10; // moves down by each line's own height before it is drawn, so sizes can't overlap
+  const write = (text, size, color = '#fff', weight = 700) => { x.font = `${weight} ${size}px system-ui, sans-serif`; x.fillStyle = color; y += size * 1.3; x.fillText(text, 60, y, 960); };
+  x.font = '700 52px system-ui, sans-serif';
+  let line = '', lines = [];
+  for (const w of String(d.item).split(' ')) { if (line && x.measureText(`${line} ${w}`).width > 960) { lines.push(line); line = w; } else line = line ? `${line} ${w}` : w; }
+  for (const l of [...lines, line].slice(0, 2)) write(l, 52);
+  y += 16;
+  write(`${range(d.low_sgd, d.high_sgd, sgd)}${unsureReal(t.res) ? ' if real' : ''}`, 88);
+  const caveat = tone || d.authenticity === 'unbranded' || t.res.unchecked ? check : d.authenticity === 'no_warning_signs' ? 'No warning signs. Photos can’t prove it’s real.' : 'Can’t tell from photos if it’s real';
+  y += 24;
+  write(caveat, 40, tone === 'bad' ? '#ffb4ab' : tone === 'warn' ? '#ffd599' : '#fff');
+  write([decadeOf(d), GRADES[gradeOf(d)], RARITY[word(d.rarity)]].filter(Boolean).join('  ·  '), 38, '#c9d6f8', 500);
+  y = 1325 - 30 * 1.3; write('Stitched estimate, from photos', 30, '#c9d6f8', 500);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
+// A card goes out of date when the price or the fake check changes, so it's only shown while they match
+const cardKey = ({d, unchecked}) => JSON.stringify([d.item, d.authenticity, d.low_sgd, d.high_sgd, !!unchecked]);
+async function share(t) {
+  const res = t.res, key = cardKey(res); res.cardErr = false;
+  try {
+    const blob = await shareCard(t), file = new File([blob], 'stitched-find.png', {type:'image/png'});
+    // Inside Claude the share menu may be blocked: then the card is shown to press and hold
+    if (navigator.canShare?.({files:[file]})) { try { return await navigator.share({files:[file]}); } catch (e) { if (e?.name === 'AbortError') return; } }
+    URL.revokeObjectURL(res.card); res.card = URL.createObjectURL(blob); res.cardKey = key;
+  } catch { res.card = ''; res.cardErr = true; }
+  if (t === it && t.res === res && view === 'result') { paintResult(); $('card')?.scrollIntoView({block:'nearest'}); }
+}
 function fakeCheck(t) {
   const {d, second} = t.res, [title, tone] = (!(d.authenticity === 'cannot_tell' && d.labels_seen === true) && AUTH[d.authenticity]) || ["Can't tell if it's real from these photos."];
   const checks = list(d.checks).filter(c => c?.what).map(c => ({...c, result:word(c.result)})).slice(0, 7).sort((a, b) => ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(a.result) - ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(b.result));
   const ask = t.photos.length && !second && d.authenticity !== 'unbranded' && (d.high_sgd >= DEAR || ['some_doubts', 'likely_fake'].includes(d.authenticity));
-  return [h('h2', {textContent:title, className:tone || ''}), second && h('p', {className:'soft small', textContent:second}),
+  return [h('h2', {id:'checkHead', textContent:title, className:tone || ''}), second && h('p', {className:'soft small', textContent:second}),
     h('ul', {className:'list'}, ...checks.map(c => { const [i, k] = MARK[c.result] || MARK.not_seen; return h('li', {className:k}, icon(i), h('span', {}, h('span', {className:'sr', textContent:({__proto__:null, ok:'Passed. ', doubt:'Doubtful. ', wrong:'Failed. '})[c.result] || 'Not checked. '}), `${c.what}: ${c.note || (c.result === 'ok' ? 'looks right' : c.result === 'not_seen' ? 'not photographed' : 'look closer')}`)); })),
     ask && h('button', {type:'button', id:'second', className:'btn mini', style:'margin-top:12px', onclick:() => secondLook(t)}, 'Get a second opinion'),
     ask && h('p', {className:'soft small', style:'margin-top:4px', textContent:t.lookMsg || 'Asks the strongest Claude to look again. Uses more of your plan.'})];
@@ -731,19 +817,21 @@ function paintResult() {
   const t = it, {d, listings} = t.res;
   $('cur').value = t.priceCur || home; // the currency of this item's shop price
   const c = cur(), p = priceOf(t.price, c), s = p && toSGD(p, c), tiny = p && s < TINY;
-  const focused = document.activeElement, again = focused && ($('rest').contains(focused) || $('lines').contains(focused)) ? focused.id || focused.textContent : '';
+  const focused = document.activeElement, again = focused && ['rest', 'lines', 'tiles', 'grades'].some(id => $(id).contains(focused)) ? focused.id || focused.textContent : '';
   if (document.activeElement !== $('price')) $('price').value = t.price;
   $('item').textContent = String(d.item);
-  $('sure').textContent = {__proto__:null, high:'Confident about what it is', medium:'Fairly sure what it is'}[d.sure] || 'Not sure what it is, so treat this as a rough guess';
+  const dots = h('span', {className:'conf'}, ...[0, 1, 2].map(i => h('i', {className:i < ({medium:2, high:3}[d.sure] || 1) ? 'on' : ''}))); dots.setAttribute('aria-hidden', 'true');
+  $('sure').replaceChildren(dots, {__proto__:null, high:'Confident about what it is', medium:'Fairly sure what it is'}[d.sure] || 'Not sure what it is, so treat this as a rough guess');
   const [head, tone, lines] = verdict(t);
   $('verdict').textContent = head; $('verdict').className = `big ${tone} ${head.length > 14 ? 'long' : ''}`;
-  if (view === 'result' && $('say').dataset.t !== head + d.item) { $('say').dataset.t = head + d.item; $('say').textContent = `${head}. ${d.item}`; }
+  if (view === 'result' && $('say').dataset.t !== head + d.item) { $('say').dataset.t = head + d.item; $('say').textContent = `${head}. ${d.item}`; if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('verdict').animate?.([{opacity:0}, {opacity:1}], {duration:200, easing:'ease-out'}); }
   const shots = askShots(t).length, close = t.photos.length && t.asks.length && !t.asks.at(-1).done ? t.asks.at(-1) : null;
   $('lines').replaceChildren(...[...lines.map(x => h('p', {textContent:x})), basis(t.res) && h('p', {className:'soft small', style:'margin-top:4px', textContent:basis(t.res)}),
     d.photo_guess && h('p', {className:'small warn', textContent:`The photos alone suggested ${d.photo_guess}. The listings are far from that, so check they match.`}),
     t.res.searched === false && !t.res.searching && t.res.canList && h('button', {type:'button', id:'listBtn', className:'btn mini', style:'margin-top:8px', textContent:'Check real listings', onclick:() => lookUp(t)}),
     close && h('p', {className:'small', style:'margin-top:12px', textContent:shots ? 'Your close-up is ready to check.' : `${close.photo}. ${close.why}`}),
     close && h('button', {type:'button', id:'closeUp', className:'btn mini', style:'margin-top:8px', textContent:shots ? 'Check with the close-up' : 'Add close-up', onclick:() => go('closer')})].filter(Boolean));
+  paintTiles(t);
   ruler(d, tiny ? null : p);
   const fixed = tiny && p * 1000;
   $('read').replaceChildren(...(!t.price ? ['Type it to see if it’s a good price'] : !p ? ["I couldn't read that as a price"] : tiny
@@ -768,7 +856,9 @@ function paintResult() {
       : h('p', {className:'soft', textContent:t.res.searching ? 'Still looking' : t.res.searched === false ? 'Not checked yet.' : 'None I could link to.'}),
     t.res.extra > 0 && h('p', {className:'soft small', textContent:'Also searched with Firecrawl.'}),
     h('p', {className:'src'}, home === 'MYR' && link(`https://www.carousell.com.my/search/${q}`, 'Carousell Malaysia'), link(`https://www.carousell.sg/search/${q}`, 'Search Carousell'), link(`https://www.ebay.com/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1`, 'eBay sold prices'))];
-  const parts = [[pay, haggle], fakeCheck(t), online, [h('h2', {textContent:'Details'}), h('dl', {className:'list'}, ...facts.map(([k, x]) => h('div', {}, h('dt', {textContent:k}), h('dd', {textContent:String(x)}))))]];
+  const parts = [[pay, haggle], fakeCheck(t), online, [h('h2', {id:'factsHead', textContent:'Details'}), d.story && h('p', {id:'story', textContent:String(d.story)}), d.story && h('p', {className:'soft small', textContent:'Claude’s account of it, not checked.'}), h('dl', {className:'list'}, ...facts.map(([k, x]) => h('div', {}, h('dt', {textContent:k}), h('dd', {textContent:String(x)})))),
+    h('button', {type:'button', id:'share', className:'btn wide', style:'margin-top:16px', textContent:'Share card', onclick:() => share(t)}),
+    t.res.cardKey === cardKey(t.res) && h('img', {id:'card', src:t.res.card, alt:`Share card: ${d.item}`}), t.res.cardKey === cardKey(t.res) && h('p', {className:'soft small', textContent:'Press and hold the card to save or send it.'}), t.res.cardErr && h('p', {className:'small warn', textContent:'The card couldn’t be made.'})]];
   if (doubted) parts.unshift(parts.splice(1, 1)[0]); // doubts come first when there are any
   $('rest').replaceChildren(...parts.flat().filter(Boolean));
   paintSave(t);
@@ -1057,6 +1147,21 @@ function trips(saved) {
   }
   return [...by];
 }
+// Everything bought, added up, and how it grew. Numbers only, so the chart is safe to build as a string.
+function totals(saved) {
+  const got = saved.filter(x => x.r[8] === 'Yes').map(x => x.r); if (!got.length) return [];
+  let spent = 0, worth = 0, priced = 0;
+  const steps = got.map(r => { const s = spentOn(r); if (s) { spent += s; priced++; } worth += sheetNum(r[6]); return [spent, worth]; });
+  const top = Math.max(spent, worth) || 1, path = k => [[0, 0], ...steps].map((s, i) => `${i ? 'L' : 'M'}${Math.round(i / steps.length * 340) + 5} ${Math.round(85 - s[k] / top * 80)}`).join('');
+  const stat = (name, value) => h('div', {}, h('small', {textContent:name}), h('b', {textContent:value}));
+  const out = [h('div', {className:'stats', id:'totals'}, stat('Bought', String(got.length)), stat('Spent', sgd(spent)), stat('Worth at least', sgd(worth)))];
+  if (priced < got.length) out.push(h('p', {className:'soft small', textContent:`${got.length - priced} bought with no price saved, so the spend is short.`}));
+  if (got.length > 1) { const box = h('div', {id:'growth'}); box.innerHTML = `<svg role="img" aria-label="Spent ${sgd(spent)}, worth at least ${sgd(worth)} over ${got.length} buys" viewBox="0 0 350 90"><path d="${path(1)}" fill="none" stroke="#1d4ed8" stroke-width="3"/><path d="${path(0)}" fill="none" stroke="#525a66" stroke-width="3" stroke-dasharray="6 5"/></svg>`; out.push(box, h('p', {className:'small'}, h('span', {style:'color:var(--blue)', textContent:`━ Worth ${sgd(worth)}  `}), h('span', {className:'soft', textContent:`┅ Spent ${sgd(spent)}`}))); }
+  const decades = {}; for (const r of got) { const k = String(r[11] || '').match(/(?:19|20)\d0s/)?.[0]; if (k) decades[k] = (decades[k] || 0) + 1; }
+  const [fav, n] = Object.entries(decades).sort((a, b) => b[1] - a[1])[0] || [];
+  if (n > 1) out.push(h('p', {id:'taste', textContent:`Your taste so far: ${n} of ${got.length} buys are from the ${fav}.`}));
+  return out;
+}
 function savedRow({r, n}) {
   const code = Object.hasOwn(RATES, r[4]) ? r[4] : home, bought = r[8] === 'Yes';
   // Only the S$ figure is stored, so converting back needs rounding: 299983.83 was 300000
@@ -1084,6 +1189,7 @@ function paintFinds() {
   const {saved = [], recent = []} = finds || {};
   if (!saved.length && !recent.length) return out.replaceChildren(h('p', {className:'soft', style:'margin-top:16px', textContent:'Nothing yet. Everything you price shows up here, and saved finds add up by city.'}));
   out.replaceChildren(...[
+    ...totals(saved),
     saved.length && h('h2', {textContent:'By city'}), saved.length && h('dl', {className:'list'}, ...trips(saved).map(([k, t]) => h('div', {}, h('dt', {textContent:k}), h('dd', {textContent:t.bought ? `Bought ${t.bought} of ${t.saved} saved. Spent ${sgd(t.spent)}, worth at least ${sgd(t.worth)}.` : `${t.saved} saved, none bought.`})))),
     saved.length && h('h2', {textContent:'Saved finds'}), saved.length && h('ul', {className:'finds'}, ...saved.slice(-30).reverse().map(savedRow)),
     recent.length && h('h2', {textContent:'Recently priced'}), recent.length && h('ul', {className:'finds'}, ...recent.map(r => h('li', {}, h('p', {}, h('b', {textContent:r[1]})), h('p', {textContent:[`Worth ${range(sheetNum(r[6]), sheetNum(r[7]), sgd)}`, sheetNum(r[5]) ? `shop ${Object.hasOwn(RATES, r[4]) ? money(sheetNum(r[3]), r[4]) : sgd(sheetNum(r[5]))}` : '', r[8]].filter(Boolean).join(', ')}), h('p', {className:'soft small', textContent:[r[0], r[2]].filter(Boolean).join(', ')})))),

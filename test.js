@@ -37,7 +37,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const shot = async n => { if (out) { await p.waitForTimeout(350); await p.screenshot({ path: `${out}/${n}.png` }); } };
   const page = 'file://' + path.resolve(__dirname, 'index.html');
   const ready = () => p.waitForFunction(() => !document.querySelector('#video').hidden && !document.querySelector('#flip').disabled && !document.querySelector('#shutter').disabled);
-  const text = s => p.innerText(s), vis = s => p.locator(s).isVisible();
+  const text = s => p.innerText(s), vis = s => p.locator(`${s}:not(.leaving):not(.under)`).isVisible(); // a sheet sliding away counts as gone
   const reply = (...r) => p.evaluate(r => { window.replies.push(...r); }, r);
   const lastCall = () => p.evaluate(() => calls.at(-1));
   const found = () => p.evaluate(() => rows.filter(r => r[1] === 'append_values' && r[2].range.startsWith('Finds')).at(-1));
@@ -314,7 +314,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const saved = await p.evaluate(() => tabs().Finds.length); await p.click('#save'); await p.getByText('Open the Sheet').waitFor();
   assert.deepEqual(await p.evaluate(() => [tabs().Finds.length, tabs().Finds.at(-1)[1]]), [saved, 'Renamed tee']); await p.click('#close');
   await p.click('#toFinds'); await p.getByText('Saved finds').waitFor(); t = await text('#finds'); assert(t.includes('1 saved, none bought') && t.includes('Recently priced') && t.includes('Today in this app: 3 photo checks and 1 search'), t);
-  await p.click('#findsOut summary'); await p.fill('#findsOut .in', '200'); await p.click('text=I bought it >> visible=true'); await p.getByText('Bought 1 of 1 saved').waitFor(); assert((await text('#finds')).includes('Spent S$9.98')); await shot('18-finds');
+  await p.click('#findsOut summary'); await p.fill('#findsOut .in', '200'); await p.click('text=I bought it >> visible=true'); await p.getByText('Bought 1 of 1 saved').waitFor(); assert((await text('#finds')).includes('Spent S$9.98')); assert((await text('#totals')).includes('S$9.98')); await shot('18-finds');
   await p.click('#findsBack');
   // Swiping down puts a sheet away; a short drag, or a drag on a scrolled list, doesn't
   for (const [open, sheet] of [['#toShops', '#shops'], ['#toFinds', '#finds']]) { await p.click(open); await swipe(sheet + ' h1', 40); assert(await vis(sheet)); await swipe(sheet + ' h1', 250); assert(!await vis(sheet)); }
@@ -405,6 +405,15 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await reply({ text: '{}' }); await p.click('#go'); await p.locator('#tip.err').waitFor();
   await reply(look({}), market({})); await p.click('#go'); await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert(!await vis('#keep') && !(await text('#result')).includes('Google')); await shot('20-friends');
+  // Tiles, the condition preview, the story and the share card
+  await p.click('#again'); await snap(1);
+  await reply(look({ grade: 'Good', grade_factors: [1.5, 1, .7, .5, .3], decade: '1990s', rarity: 'rare', story: 'A plain test story.', authenticity: 'likely_fake' }), market({})); await p.click('#go'); await p.locator('#tiles').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  const tiles = await text('#tiles'); assert(['Looks fake', 'Good', '1990s', 'Rare'].every(x => tiles.includes(x)), tiles); assert((await text('#story')).includes('plain test story'));
+  const head = await text('#verdict'), up = await text('.payup'); await p.click('#tGrade'); const asSeen = await text('#grades p b'); await p.click('#g4'); assert.notEqual(await text('#grades p b'), asSeen);
+  assert.deepEqual([await text('#verdict'), await text('.payup')], [head, up]); await shot('21-tiles'); assert((await text('#grades p b')).endsWith('if real')); await p.setViewportSize({ width: 375, height: 667 }); await p.evaluate(() => document.querySelector('#resBody').scrollTop = 0); await shot('23-small-tiles'); await p.setViewportSize({ width: 390, height: 844 }); await p.click('#tGrade'); assert(!await vis('#grades'));
+  await p.click('#share'); await p.locator('#card').waitFor(); if (out) require('fs').writeFileSync(`${out}/22-card.png`, Buffer.from(await p.evaluate(async () => { const b = await (await fetch(document.querySelector('#card').src)).blob(); return new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(b); }); }), 'base64'));
+  // Figures that rise as wear gets worse aren't shown
+  await p.click('#again'); await snap(1); await reply(look({ grade: 'Good', grade_factors: [.5, 1, 2, 3, 4] }), market({})); await p.click('#go'); await p.locator('#tiles').waitFor(); assert(await p.locator('#tGrade').isDisabled());
   assert.equal(await p.evaluate(() => rows.length), 0); assert.equal(await p.evaluate(() => window.fired?.length || 0), 0);
 
   assert.deepEqual(errs, []);

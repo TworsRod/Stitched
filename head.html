@@ -60,7 +60,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}#finder{position:abs
 #zoom{display:flex;background:var(--navy);box-shadow:0 0 0 1.5px #fff;border-radius:24px;padding:2px;justify-self:center}
 #zoom button{min-width:44px;height:44px;border:0;border-radius:22px;background:none;color:#fff;font-size:14px;font-weight:700;padding:0}
 #zoom [aria-pressed=true]{background:#fff;color:var(--ink)}
-#acts{display:flex;gap:12px}#acts .btn.main{flex:1}
+#acts{display:flex;gap:12px;min-height:56px}#acts .btn.main{flex:1}
 #row{display:grid;grid-template-columns:108px 1fr 108px;align-items:center}
 #shutter,#snap{justify-self:center;width:76px;height:76px;border-radius:50%;border:4px solid var(--navy);background:#fff;box-shadow:0 0 0 3px #fff,0 0 0 5px var(--navy);padding:0}
 #shutter:active,#snap:active{transform:scale(.95)}#shutter:disabled,#snap:disabled{opacity:.5}
@@ -70,8 +70,15 @@ video{width:100%;height:100%;object-fit:cover;display:block}#finder{position:abs
 .btn:disabled{opacity:.5;cursor:default}
 .wide{width:100%}
 #go,#fresh{min-height:56px;font-size:calc(var(--fs)*1.0625)}
-.sheet{position:absolute;inset:132px 0 0;background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -4px 16px #1114182e;display:flex;flex-direction:column;animation:up .28s cubic-bezier(.22,1,.36,1)}
-@keyframes up{from{transform:translateY(40%);opacity:0}}
+.sheet{position:absolute;inset:132px 0 0;background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -4px 16px #1114182e;display:flex;flex-direction:column;animation:up .3s cubic-bezier(.32,.72,0,1)}
+@keyframes up{from{transform:translateY(100%)}}@keyframes fade{from{opacity:0}}
+.sheet:not([hidden]){z-index:2}
+.sheet.leaving[hidden],.sheet.under[hidden]{display:flex!important;pointer-events:none;z-index:1}
+.sheet.leaving[hidden]{animation:down .2s cubic-bezier(.4,0,1,1) forwards}@keyframes down{to{transform:translateY(100%)}}
+.btn,.pill,#shutter,#snap,.tile{transition:transform .1s ease-out,opacity .1s}
+.btn:active:not(:disabled),.pill:active,.tile:active:not(:disabled){transform:scale(.97)}
+#tip,#acts .btn{animation:fade .15s ease-out}
+#strip .new{animation:pop .2s cubic-bezier(.16,1,.3,1)}#items .new{animation:pop .3s cubic-bezier(.16,1,.3,1)}@keyframes pop{from{transform:scale(.8);opacity:0}}
 .sheet::before{content:"";flex:none;align-self:center;width:36px;height:5px;margin:8px 0 12px;border-radius:3px;background:#c3c8d0}
 .body{flex:1;overflow-y:auto;overflow-wrap:anywhere;padding:0 20px 24px;overscroll-behavior:contain}
 .foot{flex:none;display:flex;gap:12px;padding:12px 16px max(20px,calc(var(--bot) + 8px));border-top:1.5px dashed var(--stitch)}.foot .btn{flex:1}.foot .btn.fit{flex:none}
@@ -117,9 +124,21 @@ video{width:100%;height:100%;object-fit:cover;display:block}#finder{position:abs
 .src{display:flex;flex-wrap:wrap;gap:0 16px}.src a{display:inline-flex;align-items:center;min-height:44px;font-size:calc(var(--fs)*.9375)}
 summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue);font-weight:500;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 #nocam{position:absolute;inset:calc(var(--top) + 96px) 16px auto;background:#fff;border-radius:24px;padding:20px;display:grid;gap:12px}
+#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:8px;margin:12px 0}
+.tile{display:grid;align-content:start;gap:2px;min-height:56px;padding:8px;border:0;border-radius:12px;background:var(--fill);text-align:left;cursor:pointer}
+.tile:disabled{cursor:default}.tile small{font-size:12px;line-height:1.3;color:var(--soft)}.tile b{font-size:calc(var(--fs)*.875);line-height:1.2}
+.tile.bad{background:#fde8e6;color:var(--red)}.tile.warn{background:#fdf0dc;color:var(--amber)}
+.tile[aria-expanded=true]{box-shadow:inset 0 0 0 1.5px var(--blue)}
+.tile[aria-expanded] b::after{content:" \25BE";color:var(--blue)}.tile[aria-expanded=true] b::after{content:" \25B4"}
+#grades{margin:-4px 0 12px;animation:fade .15s ease-out}.seg{display:flex;flex-wrap:wrap;padding:3px;background:var(--fill);border-radius:12px;margin-bottom:8px}
+.seg button{flex:1 0 auto;white-space:nowrap;min-height:44px;padding:0 4px;border:0;border-radius:9px;background:none;font-size:calc(var(--fs)*.8125)}.seg [aria-pressed=true]{background:var(--navy);color:#fff}
+.conf{display:inline-flex;gap:3px;margin-right:8px}.conf i{width:8px;height:8px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--soft)}.conf .on{background:var(--soft)}
+#card{display:block;width:100%;border-radius:14px;margin-top:12px;-webkit-touch-callout:default}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.stats div{background:var(--fill);border-radius:12px;padding:10px}.stats small{display:block;font-size:12px;color:var(--soft)}.stats b{font-variant-numeric:tabular-nums}
+#growth svg{display:block;width:100%;margin-top:12px}#growth{margin-bottom:4px}#taste{margin-top:12px;font-weight:700}
 @media (max-height:720px){.sheet#result{top:calc(var(--top) + 84px)}.thumbs{top:calc(var(--top) + 12px)}#bottom{gap:10px}#strip .ph{width:52px;height:52px}}
 @media (max-height:500px){#brand{visibility:hidden}}
-@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important}.spin{animation-duration:2s!important}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important}.spin{animation-duration:2s!important}.sheet{animation:fade .1s!important;transition:none!important}.sheet.leaving[hidden]{display:none!important}#flash.on{animation-duration:.15s!important}.btn:active,.pill:active,.tile:active,#shutter:active,#snap:active{transform:none!important}}
 </style>
 </head>
 <body>
@@ -195,6 +214,8 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
       <p class="soft small" id="read" role="status" style="text-align:right;margin-top:4px"></p>
       <div id="pay"></div>
       <div id="lines"></div>
+      <div id="tiles"></div>
+      <div id="grades" hidden></div>
       <div id="rest"></div>
       <h2>Not what it says?</h2>
       <form id="fix"><label class="soft small" for="hint">Type the brand or item and I'll check the photos again</label><div class="line"><input class="in" id="hint" autocomplete="off" maxlength="80"><button class="btn">Check again</button></div></form>

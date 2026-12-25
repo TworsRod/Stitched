@@ -141,7 +141,7 @@ function tune() {
 async function setZoom() {
   if (caps().zoom) await tune().catch(() => {});
   // Without a zoom the page can set, 2x crops the middle of the picture
-  video.style.transform = [facing === 'user' && 'scaleX(-1)', zoom === 2 && !realTwo() && 'scale(2)'].filter(Boolean).join(' ');
+  video.style.transform = $('finder').style.transform = [facing === 'user' && 'scaleX(-1)', zoom === 2 && !realTwo() && 'scale(2)'].filter(Boolean).join(' ');
 }
 async function findWide() {
   try {
@@ -175,17 +175,20 @@ async function openCamera(change) {
   } catch { stream = null; native = true; }
   finally { opening = false; sync(); }
 }
-// iPhone Safari can draw the picture small, with a grey border round it, so size the video to cover the screen ourselves
-function fit() {
-  const w = $('view').clientWidth, t = $('view').clientHeight, k = Math.max(w / video.videoWidth, t / video.videoHeight);
-  if (!k || !isFinite(k)) return;
-  const x = video.videoWidth * k, y = video.videoHeight * k;
-  Object.assign(video.style, {width:`${x}px`, height:`${y}px`, left:`${(w - x) / 2}px`, top:`${(t - y) / 2}px`});
+// iPhone Safari can draw a video small, with a grey border round it (it has after a flip), so paint the picture ourselves.
+// The video stays underneath: if painting ever fails, you still see it.
+const finder = $('finder'), pen = finder.getContext('2d');
+function paint() {
+  requestAnimationFrame(paint);
+  const vw = video.videoWidth, vh = video.videoHeight, r = Math.min(devicePixelRatio, 2);
+  const w = Math.round(finder.clientWidth * r), t = Math.round(finder.clientHeight * r);
+  if (!vw || !vh || !w || !t) return;
+  if (finder.width !== w || finder.height !== t) { finder.width = w; finder.height = t; }
+  const k = Math.max(w / vw, t / vh); // cover the screen, cropping what doesn't fit
+  pen.drawImage(video, (vw - w / k) / 2, (vh - t / k) / 2, w / k, t / k, 0, 0, w, t);
 }
-video.onresize = fit; new ResizeObserver(fit).observe($('view'));
-// Coming back to a paused camera changes no size, so change one to make Safari draw the picture again
-video.onplaying = () => { video.style.width = '100%'; requestAnimationFrame(fit); };
-function closeCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
+requestAnimationFrame(paint);
+function closeCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; finder.width = 0; }
 video.onloadeddata = () => sync();
 $('open').onclick = () => openCamera();
 $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; zoom = 1; openCamera(true); };
@@ -234,7 +237,7 @@ function removePhoto(i) {
 const label = t => t.ctl && !t.res ? 'Pricing' : t.msg && !(t === it && t.res) ? "Didn't finish" : !t.res && openAsk(t) ? 'Needs a photo' : t.res ? range(t.res.d.low_sgd, t.res.d.high_sgd, sgd) : `${t.photos.length} photos`;
 function sync() {
   const n = it.photos.length, live = !!stream, bad = it.photos.some(p => p.bad), busy = running();
-  video.hidden = !live; $('nocam').hidden = live || opening || !native || !!n || !!it.msg; // the card would sit under the photos
+  video.hidden = $('finder').hidden = !live; $('nocam').hidden = live || opening || !native || !!n || !!it.msg; // the card would sit under the photos
   $('flip').hidden = !live; $('flip').disabled = opening;
   $('torch').hidden = !live || !torchable(); $('torch').setAttribute('aria-pressed', lit); $('torch').lastElementChild.textContent = 'Light';
   $('zoom').hidden = !live || opening || facing === 'user' || !$('conv').hidden;

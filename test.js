@@ -404,6 +404,12 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // The friends' copy prices things, offers no saving and never touches a Sheet
   require('child_process').execSync('python3 build.py friends', { cwd: __dirname });
   await p.setViewportSize({ width: 390, height: 844 }); await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  // Reading a shop's hours, as map.js does it
+  const mapSrc = require('fs').readFileSync(path.resolve(__dirname, 'map.js'), 'utf8');
+  const openWord = new Function(mapSrc.slice(mapSrc.indexOf('const DAYS'), mapSrc.indexOf('// What Google Maps sent')) + 'return openWord;')();
+  const open = (hours, t) => openWord({ h: Array(7).fill(hours) }, { day: 1, t });
+  assert.deepEqual([open('10\u202fAM–9\u202fPM', 600), open('10\u202fAM–9\u202fPM', 1260), open('12–11\u202fPM', 720), open('6\u202fPM–2\u202fAM', 60), open('Closed', 600), open('ask inside', 600), open('', 600)],
+    ['Open now', 'Closed now', 'Open now', 'Open now', 'Closed now', '', '']);
   // The map: drawn streets, shops only fetched on a tap, filters, list, card and search
   await fresh(); await p.click('#toShops'); assert(await vis('#map') && !await vis('#shops'));
   assert.equal(await p.evaluate(() => (window.mapped || []).length), 0); // opening costs nothing
@@ -412,14 +418,18 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
   await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
   const place = (id, name, lat, lon, d) => ({ feature_id: id, name, latitude: lat, longitude: lon, address: 'Sample street, Hà Nội', rating: 4.9, review_count: 500, categories: ['Used clothing store'], business_status: 'operational', ...d });
-  await p.evaluate(r => { window.places = { results: r, has_more: true, next_cursor: '20' }; }, [place('a', 'Thrift <img src=x onerror=alert(1)>', 21.031, 105.845), place('b', 'Chợ Mẫu', 21.02, 105.83, { rating: 4, categories: ['Clothing store'] }), place('c', 'Shut For Good', 21.03, 105.85, { business_status: 'permanently_closed' })]);
+  // Hours as Google words them, open round the clock today and every day so the test doesn't depend on the time
+  const week = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map(day => ({ day, hours: ['Open 24 hours'] }));
+  await p.evaluate(r => { window.places = { results: r, has_more: true, next_cursor: '20' }; }, [place('a', 'Thrift <img src=x onerror=alert(1)>', 21.031, 105.845), place('b', 'Chợ Mẫu', 21.02, 105.83, { rating: 4, categories: ['Clothing store'], opening_hours: week, timezone: 'Asia/Saigon', phone: '0912 345 678', phone_e164: '+84912345678', website: 'https://www.instagram.com/cho.mau/', editorial_summary: 'Rails of <b>old</b> denim.' }), place('c', 'Shut For Good', 21.03, 105.85, { business_status: 'permanently_closed' })]);
   await p.click('#mapArea'); await p.waitForSelector('.pin'); assert.equal(await p.locator('.pin').count(), 2); assert.equal(await text('#mapCount'), '2 shops nearby');
   const opts = await p.evaluate(() => mapped[0]); assert(opts.query === 'second-hand clothes' && Math.abs(opts.latitude - 21.031) < .01 && opts.radius_km >= 1 && opts.radius_km <= 30);
   await shot('20-map');
   await p.click('#mapMore'); await p.waitForFunction(() => mapped.length === 2); assert.equal(await p.evaluate(() => mapped[1].cursor), '20');
   await p.click('#mapFilterBtn'); await p.click('.chip:has-text("Markets")'); await p.waitForFunction(() => document.querySelectorAll('.pin').length === 1); await p.click('.chip:has-text("Markets")'); await p.click('#mapFilterBtn');
   await p.click('#mapCount'); assert((await text('#mapList')).includes('Chợ Mẫu')); assert.equal(await p.locator('#mapList img').count(), 0); await shot('21-map-list');
-  await p.click('#mapList button:has-text("Chợ Mẫu")'); assert((await text('#mapCard')).includes('Sample street')); assert((await p.getAttribute('#mapCard a', 'href')).startsWith('https://www.google.com/maps/search/'));
+  await p.click('#mapList button:has-text("Chợ Mẫu")'); const card = await text('#mapCard'); assert(['Sample street', 'Open now · today Open 24 hours', 'Rails of <b>old</b> denim.', 'Clothing store', 'Instagram', '0912 345 678', 'Directions'].every(x => card.includes(x)), card);
+  assert((await p.getAttribute('#mapCard a', 'href')).startsWith('https://www.google.com/maps/search/')); assert.equal(await p.getAttribute('#mapCard a[href^=tel]', 'href'), 'tel:+84912345678');
+  await p.click('#mapCard summary'); assert((await text('#mapCard')).includes('Monday: Open 24 hours')); await shot('22-map-card-hours');
   await shot('22-map-card'); await p.click('#mapCard .x');
   // Dragging moves the map and doesn't open a pin
   const pinAt = () => p.locator('.pin[aria-label^="Chợ Mẫu"]').boundingBox(); await p.waitForTimeout(200); const was = await pinAt();

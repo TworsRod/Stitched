@@ -16,12 +16,41 @@ const PLACES = {__proto__:null,
 const KINDS = {__proto__:null, market:['Markets', '#c62f22'], thrift:['Thrift', '#2e9e5b'], vintage:['Vintage', '#8e4bb8'], other:['Other', '#2459c9']};
 const kindOfPlace = (name, cats) => /market|chợ|bazaar|bazar|ตลาด|市場|시장/i.test(`${name} ${cats}`) ? 'market' : /vintage|古着|빈티지/i.test(`${name} ${cats}`) ? 'vintage' : /used|thrift|second.?hand|consignment|charity|bundle/i.test(`${name} ${cats}`) ? 'thrift' : 'other';
 const hot = p => p.r >= 4.8 && p.rc >= 200;
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// One day's hours ("10 AM–9 PM", "12–11 PM") as minutes from midnight. Null for wording we can't read, so nothing is claimed.
+function spans(text) {
+  if (text === 'Closed') return [];
+  if (text === 'Open 24 hours') return [[0, 1440]];
+  const at = (h, m, half) => (h % 12 + (half === 'PM' ? 12 : 0)) * 60 + Number(m || 0);
+  const out = text.split(', ').map(r => {
+    const m = r.match(/^(\d{1,2})(?::(\d\d))?\s*([AP]M)?\s*–\s*(\d{1,2})(?::(\d\d))?\s*([AP]M)$/); if (!m) return null;
+    const a = at(m[1], m[2], m[3] || m[6]), b = at(m[4], m[5], m[6]); return [a, b > a ? b : b + 1440]; // past midnight
+  });
+  return out.includes(null) ? null : out;
+}
+// The day of the week (0 is Sunday) and minutes past midnight where the shop is
+function shopTime(p, now = new Date()) {
+  if (!p.tz) return null;
+  try {
+    const part = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone:p.tz, weekday:'long', hour:'numeric', minute:'numeric', hourCycle:'h23'}).formatToParts(now).map(x => [x.type, x.value]));
+    return {day:DAYS.indexOf(part.weekday), t:part.hour * 60 + Number(part.minute)};
+  } catch { return null; } // a time zone this phone doesn't know
+}
+// 'Open now', 'Closed now', or nothing if we can't tell
+function openWord(p, at = shopTime(p)) {
+  if (p.shut || !p.h || !at) return '';
+  const today = spans(p.h[at.day]), late = spans(p.h[(at.day + 6) % 7])?.some(([, b]) => b > at.t + 1440);
+  if (late) return 'Open now';
+  return !today || !p.h[at.day] ? '' : today.some(([a, b]) => at.t >= a && at.t < b) ? 'Open now' : 'Closed now';
+}
 // What Google Maps sent, cut down to what the map shows. Text from the web: only ever set as text, never as markup.
 function toPin(x) {
   const la = Number(x?.latitude), lo = Number(x?.longitude), id = String(x?.feature_id || '');
   if (!id || !x?.name || !Number.isFinite(la) || !Number.isFinite(lo) || x.business_status === 'permanently_closed') return null;
-  const n = String(x.name).slice(0, 80);
-  return {id, n, a:String(x.address || '').slice(0, 160), la, lo, r:Number(x.rating) || 0, rc:Number(x.review_count) || 0,
+  const n = String(x.name).slice(0, 80), text = (v, max) => typeof v === 'string' ? v.slice(0, max) : '';
+  const h = DAYS.map(d => text(list(list(x.opening_hours).find(o => o?.day === d)?.hours).join(', '), 60));
+  return {h:h.some(Boolean) ? h : undefined, tz:text(x.timezone, 40), tel:text(x.phone_e164, 20), phone:text(x.phone, 30), web:text(x.website, 300), about:text(x.editorial_summary, 200),
+    cats:list(x.categories).slice(0, 3).map(c => text(c, 50)).join(' · '), id, n, a:String(x.address || '').slice(0, 160), la, lo, r:Number(x.rating) || 0, rc:Number(x.review_count) || 0,
     k:kindOfPlace(n, list(x.categories).join(' ')), shut:x.business_status === 'temporarily_closed'};
 }
 
@@ -130,20 +159,30 @@ function placePins(at) {
   }
 }
 const gmapsFor = p => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(`${p.n}, ${p.a}`);
+// The card for one shop. Only what Google Maps actually listed; shops loaded before this was added have less.
+function shopCard(p) {
+  const at = shopTime(p), open = openWord(p, at), today = p.h?.[at?.day];
+  const site = /^https?:\/\//i.test(p.web) && (/instagram\.com/i.test(p.web) ? 'Instagram' : /facebook\.com/i.test(p.web) ? 'Facebook' : 'Website');
+  return [h('b', {textContent:p.n}), h('p', {className:'soft small', textContent:rated(p)}),
+    open && h('p', {className:'small ' + (open === 'Open now' ? 'openNow' : 'shutNow'), textContent:open + (today ? ` · today ${today}` : '')}),
+    p.about && h('p', {className:'small', textContent:p.about}), p.cats && h('p', {className:'soft small', textContent:p.cats}), h('p', {className:'small', textContent:p.a}),
+    p.h && h('details', {className:'small'}, h('summary', {textContent:'Opening hours'}), ...DAYS.map((d, i) => p.h[i] && h('p', {textContent:`${d}: ${p.h[i]}`})),
+      h('p', {className:'soft', textContent:'As listed when this shop was last searched.'})),
+    h('div', {className:'links'}, link(gmapsFor(p), 'Photos and reviews'), link('https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(`${p.n}, ${p.a}`), 'Directions'),
+      site && link(p.web, site), /^\+\d{5,18}$/.test(p.tel) && h('a', {href:'tel:' + p.tel, textContent:p.phone || p.tel}))];
+}
 const rated = p => [p.r && `★ ${p.r.toFixed(1)} (${p.rc})`, KINDS[p.k]?.[0], p.shut && 'temporarily closed'].filter(Boolean).join(' · ');
 function openPin(id) { picked = id; sheetUp = false; paintMap(); }
 function paintMap() {
   const p = picked && pins[picked];
   $('mapCard').hidden = !p;
-  if (p) $('mapCard').replaceChildren(h('button', {type:'button', className:'x', onclick:() => { picked = null; paintMap(); }}, icon('x'), h('span', {className:'sr', textContent:'Close'})),
-    h('b', {textContent:p.n}), h('p', {className:'soft small', textContent:rated(p)}), h('p', {className:'small', textContent:p.a}),
-    link(gmapsFor(p), 'Open in Google Maps'));
+  if (p) $('mapCard').replaceChildren(h('button', {type:'button', className:'x', onclick:() => { picked = null; paintMap(); }}, icon('x'), h('span', {className:'sr', textContent:'Close'})), ...shopCard(p).filter(Boolean));
   const mid = onMap().map(p => [p, km(cam.lat, cam.lon, p.la, p.lo)]).filter(([, d]) => d < 25).sort((a, b) => a[1] - b[1]);
   $('mapCount').textContent = mid.length ? `${mid.length} ${mid.length === 1 ? 'shop' : 'shops'} nearby` : 'No shops loaded here yet';
   $('mapCount').setAttribute('aria-expanded', sheetUp);
   $('mapList').hidden = !sheetUp;
   if (sheetUp) $('mapList').replaceChildren(...mid.slice(0, 100).map(([p, d]) => h('li', {}, h('button', {type:'button', onclick:() => { moveCam(p.la, p.lo, Math.max(cam.s, 20000)); openPin(p.id); }},
-    h('i', {style:`background:${(KINDS[p.k] || KINDS.other)[1]}`}), h('span', {}, h('b', {textContent:p.n}), h('span', {className:'soft small', textContent:`${rated(p)} · ${d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1) + ' km'} from centre`}))))));
+    h('i', {style:`background:${(KINDS[p.k] || KINDS.other)[1]}`}), h('span', {}, h('b', {textContent:p.n}), h('span', {className:'soft small', textContent:[openWord(p), rated(p), `${d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1) + ' km'} from centre`].filter(Boolean).join(' · ')}))))));
   $('mapSay').hidden = !mapSay; $('mapSay').textContent = mapSay;
   $('mapArea').disabled = mapBusy; $('mapAreaT').textContent = mapBusy ? 'Searching…' : 'Search this area';
   $('mapMore').hidden = !nextPage || mapBusy;
@@ -156,7 +195,7 @@ async function searchMap(options, then) {
   mapBusy = true; mapSay = ''; paintMap();
   try {
     const mcp = window.claude?.use ? await window.claude.use('mcp') : null; if (!mcp) throw {code:'none'};
-    const r = await mcp.callTool('Firecrawl', 'firecrawl_scrape', {objective:'Show second-hand shops and markets on a map', alexandria:{provider:'firecrawl-maps', capability:'businesses/search', options:{...options, include_opening_hours:false}}});
+    const r = await mcp.callTool('Firecrawl', 'firecrawl_scrape', {objective:'Show second-hand shops and markets on a map', alexandria:{provider:'firecrawl-maps', capability:'businesses/search', options:{...options}}});
     const one = connectorReplies(r).flatMap(x => list(x.data?.alexandria || x.alexandria))[0];
     if (!one || (one.error && one.error.code !== 'not_found')) throw {code:'bad'};
     const found = list(one.data?.results).map(toPin).filter(Boolean);

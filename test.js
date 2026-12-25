@@ -45,9 +45,12 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // Reading prices people type
   await p.goto(page); await ready();
   assert(await vis('#logo')); assert.equal(await text('#name'), 'Stitched');
-  // The picture covers the screen at the camera's own shape, also after the screen changes size
-  const covers = () => p.waitForFunction(() => { const v = document.querySelector('#video'), a = v.getBoundingClientRect(), b = document.querySelector('#view').getBoundingClientRect(); return v.style.width.endsWith('px') && Math.abs(a.width / a.height - v.videoWidth / v.videoHeight) < .01 && a.left <= b.left + 1 && a.top <= b.top + 1 && a.right >= b.right - 1 && a.bottom >= b.bottom - 1; });
-  await covers(); await p.setViewportSize({ width: 390, height: 700 }); await covers(); await p.setViewportSize({ width: 390, height: 844 });
+  // The picture fills the screen even when Safari draws the video itself small, which it has done after a flip
+  const covers = () => p.waitForFunction(() => { const c = document.querySelector('#finder'), a = c.getBoundingClientRect(), b = document.querySelector('#view').getBoundingClientRect(), x = c.getContext('2d'); return !c.hidden && c.width && Math.abs(c.width / c.height - b.width / b.height) < .01 && a.left <= b.left + 1 && a.top <= b.top + 1 && a.right >= b.right - 1 && a.bottom >= b.bottom - 1 && [[0, 0], [c.width - 1, 0], [0, c.height - 1], [c.width - 1, c.height - 1]].every(([i, j]) => x.getImageData(i, j, 1, 1).data[3] === 255); });
+  const shrink = () => p.evaluate(() => { document.querySelector('#video').style.width = '200px'; document.querySelector('#video').style.height = '300px'; });
+  await covers(); await shrink(); await covers(); await p.click('#flip'); await ready(); await covers(); await p.click('#flip'); await ready(); await covers();
+  await p.setViewportSize({ width: 390, height: 700 }); await covers(); await p.setViewportSize({ width: 390, height: 844 });
+  await p.evaluate(() => { document.querySelector('#video').style.width = document.querySelector('#video').style.height = ''; asked.length = 1; set.length = 1; });
   // Camera: opens by itself, 0.5x and 2x, light, flip
   assert.equal(await p.evaluate(() => asked[0].facingMode), 'environment');
   await p.click('#z05'); await p.click('#z2'); await p.click('#torch');

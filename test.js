@@ -17,6 +17,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
     const tabs = () => JSON.parse(sessionStorage.tabs || '{"Finds":[["Date"]],"Recent":[["When"]]}');
     window.tabs = tabs;
     const mcp = { callTool: async (...a) => {
+      if (a[0] === 'Firecrawl' && a[1] === 'firecrawl_scrape') { (window.mapped ||= []).push(a[2].alexandria.options); if (window.mapFail) throw { code: window.mapFail }; return { payload: { data: { alexandria: [{ data: window.places || { results: [] } }] } } }; }
       if (a[0] === 'Firecrawl') { (window.fired ||= []).push(a[2].query); if (window.fireFail) throw { code: 'tool_error' }; return { payload: { data: { web: window.fire || [] } } }; }
       rows.push(a); if (window.sheetFail) throw { code: window.sheetFail };
       const [, tool, { range, values }] = a, [, tab, col, n] = range.match(/^(\w+)!([A-Z])(\d*)/), all = tabs();
@@ -41,6 +42,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const reply = (...r) => p.evaluate(r => { window.replies.push(...r); }, r);
   const lastCall = () => p.evaluate(() => calls.at(-1));
   const found = () => p.evaluate(() => rows.filter(r => r[1] === 'append_values' && r[2].range.startsWith('Finds')).at(-1));
+  const shops = async () => { await p.click('#toShops'); await p.click('#mapPicks'); };
   const nPics = n => p.waitForFunction(n => document.querySelectorAll('#strip img').length === n, n);
   const snap = async n => { await ready(); await p.click('#shutter'); await nPics(n); };
   // A finger dragging down the screen, starting at the middle of an element
@@ -187,7 +189,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.click('[aria-label="Remove photo 1"]');
 
   // Shops: markets first, swapped or missing links handled, errors keep the list, ticks and notes survive a new search
-  await p.click('#toShops'); assert.equal(await p.getAttribute('#area', 'placeholder'), null);
+  await shops(); assert.equal(await p.getAttribute('#area', 'placeholder'), null);
   const s = (name, url, d) => ({ name, english: '', area: 'Sample district', good_for: 'Piles of jackets and denim', says: 'Local pages call it the cheapest place to dig.', when: 'Daily, 8am to 6pm', heads_up: 'Check for stains', sources: url ? [url] : [], ...d });
   const spots = (a, src, d) => ({ text: JSON.stringify({ country: 'Vietnam', currency: 'VND', spots: a, ...d }), sources: src.map(url => ({ url })) });
   const m1 = spots([s('Chợ Mẫu Không Link'), s('Chợ Mẫu A', 'https://blog.example/a?x=1'), s('Chợ Fire', 'https://fire.example/rl')], ['https://blog.example/a']), s1 = spots([s('Shop B', 'https://www.reddit.com/r/VietNam/comments/1/x'), s('MADE UP', 'https://nowhere.example/x')], ['https://old.reddit.com/r/VietNam/comments/1/x']);
@@ -206,11 +208,11 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await reply({ code: 'rate_limited' }, { code: 'rate_limited' }); await p.click('#searchAgain'); await p.locator('#shopMsg b').waitFor(); assert((await text('#shopOut')).includes('Shop B'));
   await reply(m1, s1); await p.click('#searchAgain'); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' }); t = await text('#shopOut'); assert(t.includes('Been there') && t.includes('My market'));
   assert.equal(await p.locator('#shopOut .in').first().inputValue(), 'Go early');
-  await p.reload(); await ready(); await p.click('#toShops'); assert((await text('#shopOut')).includes('My market')); await p.click('#shopsBack');
+  await p.reload(); await ready(); await shops(); assert((await text('#shopOut')).includes('My market')); await p.click('#shopsBack');
 
   // Other kinds of thing: clothes unless the menu or the words say otherwise, each with its own list
   const snapshot = await p.evaluate(() => ({ ...localStorage }));
-  await p.click('#toShops'); assert.equal(await p.inputValue('#what'), 'clothes');
+  await shops(); assert.equal(await p.inputValue('#what'), 'clothes');
   await p.selectOption('#what', 'antiques'); assert((await text('#shopOut')).includes('No antiques searched in Hanoi yet.')); assert((await p.getAttribute('#gmaps', 'href')).endsWith('antique+market')); await shot('12b-antiques-empty');
   await reply(spots([s('Chợ Đồ Cổ Mẫu', 'https://blog.example/c')], ['https://blog.example/c']), { text: '{"spots":[]}' }); await p.click('#searchHere'); await p.getByText('Chợ Đồ Cổ Mẫu').waitFor(); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' });
   assert((await p.evaluate(() => calls.at(-2).prompt)).includes('antiques and old collectables')); assert(!(await text('#shopOut')).includes('Shop B'));
@@ -220,12 +222,12 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.evaluate(v => window.release(v), m1); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' }); assert.equal(await p.inputValue('#what'), 'electronics'); await p.selectOption('#what', 'clothes');
   await reply(sure('Akihabara', { want: 'electronics' }), spots([s('Junk Mẫu', 'https://blog.example/j')], ['https://blog.example/j']), { text: '{"spots":[]}' }); await p.fill('#area', 'cameras in akihabara'); await p.click('#shopForm button'); await p.getByText('Junk Mẫu').waitFor(); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' });
   assert.equal(await p.inputValue('#what'), 'electronics'); await shot('12c-electronics');
-  await p.reload(); await ready(); await p.click('#toShops'); assert.equal(await p.inputValue('#what'), 'clothes');
+  await p.reload(); await ready(); await shops(); assert.equal(await p.inputValue('#what'), 'clothes');
   await p.evaluate(b => { localStorage.clear(); Object.assign(localStorage, b); }, snapshot); await p.reload(); await ready();
 
   // A misspelt street: nothing long is searched until the place is settled, then it may widen
   const calls = () => p.evaluate(() => window.calls.length), streets = [{ name: 'Jalan Tun Teja', city: 'Rawang', country: 'Malaysia', level: 'street' }, { name: 'Jalan Tun Teja', city: 'Melaka <b>x</b>', country: 'Malaysia', level: 'street' }];
-  await p.click('#toShops'); let n = await calls();
+  await shops(); let n = await calls();
   await reply({ text: JSON.stringify({ sure: false, places: streets }) }); await p.fill('#area', 'jln tun teka'); await swipe('#shopForm button', 6, 5); await p.getByText('Which place do you mean?').waitFor(); await shot('15-which');
   assert.equal(await calls(), n + 1); t = await text('#shopMsg'); assert(t.includes('Jalan Tun Teja, Rawang, Malaysia') && t.includes('Search it as typed') && !t.includes('<'));
   const near = spots([s('Bundle Contoh', 'https://blog.example/my')], ['https://blog.example/my'], { country: 'Malaysia', currency: 'MYR', reach: 'city' });
@@ -251,7 +253,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await reply({ text: '{"checks":[{"what":"x","result":"ok"}]}' }); await p.click('text=Get a second opinion'); await p.getByText("The check didn't finish").waitFor(); assert.equal(await text('#verdict'), 'Looks fake');
   assert.equal(await price('1tr2'), 'VND 1,200,000 (S$60)'); assert.equal(await price('150.000,00'), 'VND 150,000 (S$7.49)'); await price('350k');
   // The shop price keeps its own currency, however the shopping currency moves
-  await p.click('#again'); await p.click('#toShops');
+  await p.click('#again'); await shops();
   await reply(sure('Tokyo', { places: [{ name: 'Tokyo', country: 'Japan', level: 'city' }] }), spots([s('Ameyoko', 'https://blog.example/t')], ['https://blog.example/t'], { currency: 'JPY', country: 'Japan' }), { text: '{"spots":[]}' });
   await p.fill('#area', 'Tokyo'); await p.click('#shopForm button'); await p.getByText('Ameyoko').waitFor(); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' });
   assert.equal(await p.inputValue('#cur'), 'VND'); await p.click('#useCur'); assert((await text('#shopOut')).includes('Prices are set to JPY')); assert.equal(await p.locator('#useCur').count(), 0); await p.click('#shopsBack');
@@ -280,7 +282,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   for (let n = 0; n < 2; n++) { await snap(1); await reply(look({}), market({})); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.click('#again'); }
   assert((await text('#items')).includes("Didn't finish"));
   // Shops: your own spot survives a search, isn't doubled, a note being typed isn't lost and Find twice pays once
-  await p.click('#toShops'); await p.fill('#area', 'Tokyo'); await p.click('#mine summary'); await p.fill('#mineName', 'My stall'); await p.click('#mineForm button');
+  await shops(); await p.fill('#area', 'Tokyo'); await p.click('#mine summary'); await p.fill('#mineName', 'My stall'); await p.click('#mineForm button');
   await p.locator('#shopOut li', { hasText: 'My stall' }).locator('text=Been there').click();
   await p.click('#mine summary'); await p.fill('#mineName', 'my stall'); await p.click('#mineForm button'); assert.equal(await p.locator('#shopOut li', { hasText: /my stall/i }).count(), 1);
   await p.locator('#shopOut li', { hasText: 'My stall' }).locator('text=Been there').click();
@@ -311,7 +313,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.click('#close'); await nPics(0); assert(!await vis('#result') && !await vis('#fresh')); assert.equal(await p.locator('#items img').count(), 1);
   // Currency and converter live in Shops
   assert.equal(await p.locator('#curBtn').count(), 0);
-  await p.click('#toShops'); await p.click('#money summary'); await p.selectOption('#camCur', 'VND'); await p.fill('#convIn', '350'); assert.equal(await text('#convOut'), 'VND 350,000 = S$17'); assert((await text('#moneyT')).startsWith('Prices in VND')); await shot('17-converter'); await p.click('#shopsBack');
+  await shops(); await p.click('#money summary'); await p.selectOption('#camCur', 'VND'); await p.fill('#convIn', '350'); assert.equal(await text('#convOut'), 'VND 350,000 = S$17'); assert((await text('#moneyT')).startsWith('Prices in VND')); await shot('17-converter'); await p.click('#shopsBack');
   // My finds: mark a saved row as bought, with what was paid
   await p.click('#items button'); await p.click('#save'); await p.getByText('Open the Sheet').waitFor();
   // A re-check of a saved item writes over its row, it doesn't add one
@@ -322,9 +324,9 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   await p.click('#findsOut summary'); await p.fill('#findsOut .in', '200'); await p.click('text=I bought it >> visible=true'); await p.getByText('Bought 1 of 1 saved').waitFor(); assert((await text('#finds')).includes('Spent S$9.98')); assert((await text('#totals')).includes('S$9.98')); await shot('18-finds');
   await p.click('#findsBack');
   // Swiping down puts a sheet away; a short drag, or a drag on a scrolled list, doesn't
-  for (const [open, sheet] of [['#toShops', '#shops'], ['#toFinds', '#finds']]) { await p.click(open); await swipe(sheet + ' h1', 40); assert(await vis(sheet)); await swipe(sheet + ' h1', 250); assert(!await vis(sheet)); }
+  for (const [open, sheet] of [['#toShops', '#shops'], ['#toFinds', '#finds']]) { await (open === '#toShops' ? shops() : p.click(open)); await swipe(sheet + ' h1', 40); assert(await vis(sheet)); await swipe(sheet + ' h1', 250); assert(!await vis(sheet)); }
   // A real finger wobbles as it lands. That mustn't cancel the swipe, and the page is held still so iPhone doesn't take the drag.
-  await p.click('#toShops'); await p.waitForTimeout(350);
+  await shops(); await p.waitForTimeout(350);
   const held = await p.evaluate(() => {
     const el = document.querySelector('#area'), send = (type, x, y) => { const t = new Touch({ identifier: 0, target: el, clientX: x, clientY: y }); return !el.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); };
     document.activeElement.blur(); send('touchstart', 100, 300);
@@ -336,7 +338,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
     const el = document.querySelector('#shops .foot'), send = (type, y) => { const t = new Touch({ identifier: 0, target: el, clientX: 100, clientY: y }); el.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); };
     send('touchstart', 300); send('touchmove', 320); send('touchmove', 380); await new Promise(r => setTimeout(r, rest)); send('touchend', 380);
   }, rest);
-  await p.click('#toShops'); await p.waitForTimeout(350); await drag80(300); await p.waitForTimeout(350); assert(await vis('#shops'));
+  await shops(); await p.waitForTimeout(350); await drag80(300); await p.waitForTimeout(350); assert(await vis('#shops'));
   await drag80(0); await p.waitForTimeout(350); assert(!await vis('#shops'));
   await p.click('#items button'); await p.locator('#result').waitFor(); const pills = await p.locator('#items button').count();
   await p.evaluate(() => { document.querySelector('#resBody').scrollTop = 200; }); await swipe('#resBody', 250); assert(await vis('#result'));
@@ -389,7 +391,7 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // Frames are only drawn when there's something new, and fewer under a sheet
   const draws = () => p.evaluate(async () => { const x = CanvasRenderingContext2D.prototype, real = x.drawImage; let n = 0; x.drawImage = function (...a) { if (this.canvas.id === 'finder') n++; return real.apply(this, a); }; await new Promise(r => setTimeout(r, 1000)); x.drawImage = real; return n; });
   await p.evaluate(() => document.querySelector('#video').pause()); const paused = await draws(); assert(paused > 0 && paused <= 11, String(paused));
-  await p.evaluate(() => document.querySelector('#video').play()); await p.click('#toShops'); const under = await draws(); assert(under <= 11, String(under)); await p.click('#shopsBack');
+  await p.evaluate(() => document.querySelector('#video').play()); await shops(); const under = await draws(); assert(under <= 11, String(under)); await p.click('#shopsBack');
   // Two fingers are held on both cameras, so the page itself never zooms
   const pinched = () => p.evaluate(() => { const el = document.querySelector('#view'), two = d => [0, 1].map(i => new Touch({ identifier: i, target: el, clientX: 195 + (i ? d : -d), clientY: 400 })); const send = (type, touches) => !el.dispatchEvent(new TouchEvent(type, { touches, bubbles: true, cancelable: true })); send('touchstart', two(40)); const h = send('touchmove', two(80)); send('touchend', []); return h; });
   assert(await pinched()); await p.click('#flip'); await ready(); assert(await pinched()); await p.click('#flip'); await ready();
@@ -402,7 +404,30 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // The friends' copy prices things, offers no saving and never touches a Sheet
   require('child_process').execSync('python3 build.py friends', { cwd: __dirname });
   await p.setViewportSize({ width: 390, height: 844 }); await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
-  await p.goto('file://' + path.resolve(__dirname, 'friends.html')); await ready(); assert(!await vis('#toFinds'));
+  // The map: drawn streets, shops only fetched on a tap, filters, list, card and search
+  await fresh(); await p.click('#toShops'); assert(await vis('#map') && !await vis('#shops'));
+  assert.equal(await p.evaluate(() => (window.mapped || []).length), 0); // opening costs nothing
+  await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => window.MAPS?.hcmc); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
+  await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => window.MAPS?.hanoi); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
+  const place = (id, name, lat, lon, d) => ({ feature_id: id, name, latitude: lat, longitude: lon, address: 'Sample street, Hà Nội', rating: 4.9, review_count: 500, categories: ['Used clothing store'], business_status: 'operational', ...d });
+  await p.evaluate(r => { window.places = { results: r, has_more: true, next_cursor: '20' }; }, [place('a', 'Thrift <img src=x onerror=alert(1)>', 21.031, 105.845), place('b', 'Chợ Mẫu', 21.02, 105.83, { rating: 4, categories: ['Clothing store'] }), place('c', 'Shut For Good', 21.03, 105.85, { business_status: 'permanently_closed' })]);
+  await p.click('#mapArea'); await p.waitForSelector('.pin'); assert.equal(await p.locator('.pin').count(), 2); assert.equal(await text('#mapCount'), '2 shops nearby');
+  const opts = await p.evaluate(() => mapped[0]); assert(opts.query === 'second-hand clothes' && Math.abs(opts.latitude - 21.031) < .01 && opts.radius_km >= 1 && opts.radius_km <= 30);
+  await shot('20-map');
+  await p.click('#mapMore'); await p.waitForFunction(() => mapped.length === 2); assert.equal(await p.evaluate(() => mapped[1].cursor), '20');
+  await p.click('#mapFilterBtn'); await p.click('.chip:has-text("Markets")'); await p.waitForFunction(() => document.querySelectorAll('.pin').length === 1); await p.click('.chip:has-text("Markets")'); await p.click('#mapFilterBtn');
+  await p.click('#mapCount'); assert((await text('#mapList')).includes('Chợ Mẫu')); assert.equal(await p.locator('#mapList img').count(), 0); await shot('21-map-list');
+  await p.click('#mapList button:has-text("Chợ Mẫu")'); assert((await text('#mapCard')).includes('Sample street')); assert((await p.getAttribute('#mapCard a', 'href')).startsWith('https://www.google.com/maps/search/'));
+  await shot('22-map-card'); await p.click('#mapCard .x');
+  // Dragging moves the map and doesn't open a pin
+  const pinAt = () => p.locator('.pin').first().boundingBox(); await p.waitForTimeout(200); const was = await pinAt();
+  await p.mouse.move(was.x + 17, was.y + 17); await p.mouse.down(); await p.mouse.move(was.x - 43, was.y + 17, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(200);
+  assert(Math.abs((await pinAt()).x - (was.x - 60)) < 3); assert(!await vis('#mapCard'));
+  await pinch(2); assert(await vis('#map'));
+  await p.evaluate(() => { window.mapFail = 'server_not_connected'; }); await p.click('#mapArea'); await p.waitForFunction(() => document.querySelector('#mapSay').textContent.includes('Firecrawl connector'));
+  await p.reload(); await ready(); await p.click('#toShops'); await p.waitForSelector('.pin'); // shops loaded before are kept
+  await p.click('#mapBack'); assert(!await vis('#map'));
+  await p.goto('file://' + path.resolve(__dirname, 'friends.html')); await ready(); assert(!await vis('#toFinds')); await p.click('#toShops'); assert(await vis('#shops') && !await vis('#map') && !await vis('#toMap')); await p.click('#shopsBack');
   // The photo hint closes for good; messages that need you still show
   assert((await text('#tip')).includes('Snap the whole thing')); await p.click('#tip .x'); assert(!await vis('#tip'));
   await p.reload(); await ready(); assert(!await vis('#tip'));

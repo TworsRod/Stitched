@@ -2,6 +2,8 @@
 
 A phone web app for thrifting. Photograph clothes, shoes, accessories or a vintage find such as a knife, phone or clock, and it tells you what it is, roughly what it sells for in Singapore, and what to check before you trust the logo or maker's mark. It also finds second-hand markets and shops in a street, area or city: clothes by default, or shoes and bags, antiques or electronics.
 
+**Shops** opens a map: coloured pins for second-hand shops and markets (green thrift, purple vintage, red market, blue other; 🔥 means rated 4.8 or more by 200 or more people), a search box for shops or cities, **Search this area**, filters, and a list by distance. Shops come from Google Maps through your Firecrawl connector, and each tap that searches costs 10 Firecrawl credits. Shops already found are kept in your browser. The page can't load map tiles or read your location, so streets are drawn from OpenStreetMap files in `maps/` (Hanoi, Ho Chi Minh City, Bangkok, Kuala Lumpur, Tokyo, Osaka, Seoul), made with `mapdata.py`. Elsewhere the pins sit on a plain background. The friends' copy has no map.
+
 Under the price it shows a fake-check summary, a condition grade (tap it to see what other grades would sell for), the era and a rough rarity, and it can make a card of a find to send to a friend. My finds adds up what you bought, spent and what it is worth.
 
 It runs as a private page inside Claude, so it uses your own Claude plan and has no server. If your Claude account has the Firecrawl connector, each listing search and shop search also asks Firecrawl (2 Firecrawl credits); without it, or in the friends' copy, only Claude searches.
@@ -13,4 +15,4 @@ It runs as a private page inside Claude, so it uses your own Claude plan and has
 
 `python3 build.py friends` makes `friends.html`, a copy to share: no Sheet, no saving, no Finds.
 
-`build.py` joins `head.html`, `app.js` and `logo-guide.txt` into `index.html`, which is the page to put in Claude. The Sheet id is left out of the repo on purpose. `test.js` needs Playwright, and fakes both the camera and Claude's answers, so it checks the app's steps and not its prices.
+`build.py` joins `head.html`, `app.js`, `map.js` and `logo-guide.txt` into `index.html`, which is the page to put in Claude, with the `maps/` folder beside it and the Firecrawl tool `firecrawl_scrape` declared. The Sheet id is left out of the repo on purpose. `test.js` needs Playwright, and fakes both the camera and Claude's answers, so it checks the app's steps and not its prices.

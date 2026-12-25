@@ -66,7 +66,8 @@ const tally = k => { const u = used(); u[k]++; store('used', u); };
 const newItem = () => ({photos:[], asks:[], price:'', priceCur:'', adding:0, hint:'', msg:null, ctl:null, res:null, step:0, saved:'', bought:false, paid:'', since:0});
 let it = newItem(), others = [], view = 'camera';
 let stream = null, native = false, maxPhotos = 10, opening = false, facing = 'environment', zoom = 1, wideDevice = null, onWide = false, lit = false, wake = null;
-let trip = load('trip', null), cities = load('cities', {}), home = 'SGD'; // home: the currency where you're shopping now
+let trip = load('trip', null), cities = load('cities', {}), home = 'SGD';
+let mapUp = false; // the shop map (map.js) is the screen showing // home: the currency where you're shopping now
 $('font').media = 'all';
 const samplePromise = window.claude?.use ? window.claude.use('sample').catch(() => null) : Promise.resolve(null);
 samplePromise.then(s => s?.limits()).then(l => { if (l?.images) { maxPhotos = l.images.maxCount; sync(); } }).catch(() => {});
@@ -312,7 +313,7 @@ function sync() {
   $('thumbs').hidden = view !== 'result' || !n;
   if (view === 'result') $('thumbs').replaceChildren(...it.photos.slice(0, 5).map((p, i) => h('img', {src:p.url, alt:`Your photo ${i + 1}`})));
 }
-const SHEETS = ['closer', 'wait', 'result', 'shops', 'finds'];
+const SHEETS = ['closer', 'wait', 'result', 'shops', 'finds', 'map'];
 function leave(s, how) {
   clearTimeout(s.leaveTimer); s.classList.remove('leaving', 'under');
   if (how) { s.classList.add(how); s.leaveTimer = setTimeout(() => leave(s), how === 'leaving' ? 200 : 300); }
@@ -330,6 +331,7 @@ function go(name) {
   $('controls').inert = name !== 'camera'; $('controls').style.visibility = name === 'camera' ? '' : 'hidden';
   if (name === 'result') { $('hint').value = it.hint; paintResult(); }
   if (name === 'shops') paintShops();
+  mapUp = name === 'map'; if (mapUp) openMap();
   if (name === 'finds') loadFinds();
   if (!native) openCamera();
   sync();
@@ -1125,7 +1127,7 @@ function showCity(c) { if (hunt) hunt.moved = true; want = kindIn(c); setTrip(c)
 $('what').onchange = e => { want = e.target.value; shopSay = null; paintShops(); };
 $('shopForm').onsubmit = e => { e.preventDefault(); const a = $('area').value.trim(); if (!a) return $('area').focus(); $('area').blur(); const c = searched(a); if (c) showCity(c); else findShops(a); };
 $('mineForm').onsubmit = e => { e.preventDefault(); const v = $('mineName').value.trim(), c = city(); if (!v || !c) return $('mineName').focus(); const had = c.spots.find(s => plain(s.name) === plain(v)); if (had) had.been = true; else c.spots.unshift({kind:'market', name:v, own:true, been:true, note:'', sources:[]}); store('cities', cities); $('mineName').value = ''; $('mine').open = false; paintShops(); };
-$('toShops').onclick = () => go('shops'); $('shopsBack').onclick = () => go('camera');
+$('toShops').onclick = () => go(SHEET ? 'map' : 'shops'); $('shopsBack').onclick = () => go('camera');
 
 /* My finds: what you saved, by place, and the last 30 things you priced */
 let finds = null;
@@ -1201,7 +1203,7 @@ function paintFinds() {
 $('toFinds').onclick = () => go('finds'); $('findsBack').onclick = () => go('camera');
 $('sheetLink').href = SHEET_URL;
 // The friends' copy is built with no Sheet, so it offers no saving
-if (!SHEET) $('keep').hidden = $('toFinds').hidden = true;
+if (!SHEET) $('keep').hidden = $('toFinds').hidden = $('toMap').hidden = true; // the map search needs a connector
 
 /* Currency and converter */
 function convert() {

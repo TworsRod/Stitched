@@ -5,7 +5,7 @@
 <title>Stitched</title>
 <meta name="claude:search" content="Stitched is a phone-first thrift shopping app. It opens on a live camera: take any photos of clothes, shoes, accessories or vintage finds such as knives, phones and clocks, and Claude estimates its resale value in Singapore dollars and local currency, with real listings, a checklist of logo, label, maker's mark and workmanship signs for fakes, age, origin and what to pay. White sheets slide over the camera. Thrift spots lists the second-hand markets and shops locals recommend in a city, with source and map links, visited ticks and notes. Finds can be saved to a Google Sheet. Also a clothing identifier, fake logo checker, resale price checker and thrift store finder.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;700&display=swap">
+<link rel="stylesheet" id="font" media="print" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;700&display=swap">
 <style>
 :root{color-scheme:light;--ink:#111418;--soft:#525a66;--blue:#1d4ed8;--green:#146c43;--amber:#8a4b00;--red:#b42318;--line:#e3e6eb;--edge:#8a919c;--fill:#f0f2f5;--navy:#111c36;--stitch:#c3c8d0;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;min-width:0}
@@ -118,6 +118,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}#finder{position:abs
 summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue);font-weight:500;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 #nocam{position:absolute;inset:calc(var(--top) + 96px) 16px auto;background:#fff;border-radius:24px;padding:20px;display:grid;gap:12px}
 @media (max-height:720px){.sheet#result{top:calc(var(--top) + 84px)}.thumbs{top:calc(var(--top) + 12px)}#bottom{gap:10px}#strip .ph{width:52px;height:52px}}
+@media (max-height:500px){#brand{visibility:hidden}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important}.spin{animation-duration:2s!important}}
 </style>
 </head>
@@ -156,7 +157,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
       <div id="bottom">
         <div id="tip" role="status" hidden></div>
         <div id="strip"></div>
-        <div id="zoom" role="group" aria-label="Zoom" hidden><button type="button" id="z05" aria-label="Zoom 0.5 times">0.5x</button><button type="button" id="z1" aria-label="Zoom 1 times">1x</button><button type="button" id="z2" aria-label="Zoom 2 times">2x</button></div>
+        <div id="zoom" role="group" aria-label="Zoom" hidden><button type="button" id="z05" aria-label="0.5x zoom">0.5x</button><button type="button" id="z1" aria-label="1x zoom">1x</button><button type="button" id="z2" aria-label="2x zoom">2x</button></div>
         <div id="row">
           <label class="pill" id="galleryBtn"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Gallery<input type="file" id="gallery" accept="image/*" multiple aria-label="Add photos from your gallery"></label>
           <button id="shutter" type="button" aria-label="Take photo"></button>

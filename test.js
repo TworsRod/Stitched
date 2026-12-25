@@ -2,7 +2,8 @@
 const { chromium } = require('playwright'), assert = require('assert'), path = require('path');
 (async () => {
   const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }), out = process.argv[2];
-  const p = await b.newPage({ viewport: { width: 390, height: 844 } });
+  const off = new Date().getUTCHours() - 12, timezoneId = off ? `Etc/GMT${off > 0 ? '+' : ''}${off}` : 'UTC';
+  const p = await b.newPage({ viewport: { width: 390, height: 844 }, timezoneId });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.addInitScript(() => {
     window.calls = []; window.replies = []; window.rows = [];
@@ -247,7 +248,8 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // The shop price keeps its own currency, however the shopping currency moves
   await p.click('#again'); await p.click('#toShops');
   await reply(sure('Tokyo', { places: [{ name: 'Tokyo', country: 'Japan', level: 'city' }] }), spots([s('Ameyoko', 'https://blog.example/t')], ['https://blog.example/t'], { currency: 'JPY', country: 'Japan' }), { text: '{"spots":[]}' });
-  await p.fill('#area', 'Tokyo'); await p.click('#shopForm button'); await p.getByText('Prices are set to JPY').waitFor(); await p.click('#shopsBack');
+  await p.fill('#area', 'Tokyo'); await p.click('#shopForm button'); await p.getByText('Ameyoko').waitFor(); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' });
+  assert.equal(await p.inputValue('#cur'), 'VND'); await p.click('#useCur'); assert((await text('#shopOut')).includes('Prices are set to JPY')); assert.equal(await p.locator('#useCur').count(), 0); await p.click('#shopsBack');
   await p.click('#items button'); assert((await text('#read')).includes('VND 350,000'));
   // ...and so does one read off a tag
   await p.click('#again'); await snap(1); await reply(look({}), market({})); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' });
@@ -341,6 +343,56 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const vn = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Ho_Chi_Minh' }), q = await vn.newPage(); q.on('pageerror', e => errs.push(e.message));
   await q.goto(page); assert.equal(await q.inputValue('#cur'), 'VND');
   await q.evaluate(() => { const c = document.querySelector('#camCur'); c.value = 'USD'; c.onchange({ target: c }); }); await q.reload(); assert.equal(await q.inputValue('#cur'), 'USD'); await vn.close();
+
+  // Audit fixes
+  const fresh = async () => { await p.goto(page); await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await p.reload(); await ready(); };
+  const priced = async (d, m) => { await reply(look(d), market(m || {})); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); };
+  // A second opinion never takes a warning back
+  await fresh(); await cur('VND'); await snap(1); await priced({ authenticity: 'likely_fake', checks: [{ what: 'Mallet', result: 'wrong', note: 'Merged legs' }] });
+  await reply({ text: '{"labels_seen":true,"authenticity":"no_warning_signs","checks":[{"what":"Mallet","result":"ok"},{"what":"Label","result":"ok"}],"summary":"Looks right"}' }); await p.click('#second'); await p.getByText('The stricter answer stands').waitFor();
+  assert.equal(await text('#verdict'), 'Looks fake'); assert.equal(await p.locator('#rest li.bad').count(), 1); assert((await text('#rest')).includes('Label: looks right'));
+  // A different item doesn't inherit the last one's price or tick
+  await fresh(); await cur('VND'); await snap(1); await priced({ shop_price: { amount: 0 } }); await p.fill('#price', '900000'); await p.locator('#price').blur(); await p.check('#bought');
+  await p.click('#more'); await p.click('[aria-label="Remove photo 1"]'); await snap(1); await priced({ item: 'Another thing', shop_price: { amount: 50000, currency: 'VND' } });
+  assert.equal(await p.inputValue('#price'), '50,000'); assert(!await p.isChecked('#bought'));
+  // What you paid comes back as you typed it, and the Sheet keeps names and sizes as text
+  await fresh(); await cur('VND'); await snap(1); await priced({ item: "'90s Nike windbreaker", size: '10-12' }); await p.check('#bought'); await p.fill('#paid', '300000'); await p.click('#save'); await p.getByText('Open the Sheet').waitFor();
+  const kept = (await found())[2].values[0]; assert.deepEqual([kept[1], kept[9]], ['90s Nike windbreaker', "'10-12"]);
+  await p.click('#close'); await p.click('#toFinds'); await p.getByText('Saved finds').waitFor(); assert.equal(await p.locator('#findsOut .in').first().inputValue(), '300000');
+  // A Sheet answer too long or unreadable is said so, not shown as empty
+  await p.click('#findsBack'); await p.evaluate(() => { window.sheetFail = 'response_too_large'; }); await p.click('#toFinds'); await p.getByText('too long for this page').waitFor(); await p.click('#findsBack');
+  await p.evaluate(() => { window.realUse = window.claude.use; window.claude.use = async n => n !== 'mcp' ? realUse(n) : { callTool: async () => ({}) }; });
+  await p.click('#toFinds'); await p.getByText("couldn't read your Sheet's answer").waitFor(); await p.click('#findsBack');
+  await p.evaluate(() => { const csv = JSON.stringify({ content: { values: [['Date'], ['25 Dec', 'From a file']] } }); window.claude.use = async n => n !== 'mcp' ? realUse(n) : { callTool: async () => ({ content: [{ type: 'resource', resource: { text: csv } }] }) }; });
+  await p.click('#toFinds'); await p.getByText('From a file').first().waitFor(); await p.click('#findsBack');
+  // A price the second search engine's page doesn't show is dropped, and a big jump shows both ranges
+  await fresh(); await cur('VND'); await p.evaluate(() => { window.fire = [{ url: 'https://fire.example/a', title: 'RL', description: 'Used, S$500.' }, { url: 'https://fire.example/b', title: 'RL', description: 'Used, S$20' }]; });
+  const hit = (path, price) => ({ title: 'Fire ' + path, price, currency: 'SGD', type: 'sold', same: true, url: 'https://fire.example/' + path });
+  await snap(1); await priced({}, { low_sgd: 450, high_sgd: 520, listings: [hit('a', 500), hit('b', 999)] });
+  t = await text('#result'); assert(t.includes('Fire a') && !t.includes('Fire b') && t.includes('The photos alone suggested S$40 to S$65'), t);
+  // A page that isn't https gets no link
+  await reply(look({}), { text: JSON.stringify({ low_sgd: 40, high_sgd: 60, listings: [{ ...hit('z', 50), url: 'https://plain.example/c' }] }), sources: [{ url: 'http://plain.example/c' }] }); await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); assert(!(await text('#result')).includes('Fire z'));
+  // The same item checked again doesn't pay the second search engine twice
+  await p.click('#more'); await priced({}); assert.equal(await p.evaluate(() => fired.length), 1);
+  // A check that never answers is given up on, and pricing is free again
+  await fresh(); await p.evaluate(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 180000 ? 1500 : ms, ...a); });
+  for (let i = 0; i < 2; i++) { await reply(look({}), { hang: true }); await snap(1); await p.click('#go'); await p.locator('#result').waitFor(); await p.click('#close'); }
+  await snap(1); await p.waitForFunction(() => !document.querySelector('#go').disabled);
+  // A dark photo set aside isn't a failed check
+  await fresh(); const black = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 400; c.getContext('2d').fillRect(0, 0, 400, 400); return c.toDataURL().split(',')[1]; });
+  await p.setInputFiles('#gallery', [{ name: 'd.png', mimeType: 'image/png', buffer: Buffer.from(black, 'base64') }]); await nPics(1); await p.click('#fresh'); await nPics(0); assert.equal(await text('#items'), '1 photo');
+  // Frames are only drawn when there's something new, and fewer under a sheet
+  const draws = () => p.evaluate(async () => { const x = CanvasRenderingContext2D.prototype, real = x.drawImage; let n = 0; x.drawImage = function (...a) { if (this.canvas.id === 'finder') n++; return real.apply(this, a); }; await new Promise(r => setTimeout(r, 1000)); x.drawImage = real; return n; });
+  await p.evaluate(() => document.querySelector('#video').pause()); const paused = await draws(); assert(paused > 0 && paused <= 11, String(paused));
+  await p.evaluate(() => document.querySelector('#video').play()); await p.click('#toShops'); const under = await draws(); assert(under <= 11, String(under)); await p.click('#shopsBack');
+  // Two fingers are held on both cameras, so the page itself never zooms
+  const pinched = () => p.evaluate(() => { const el = document.querySelector('#view'), two = d => [0, 1].map(i => new Touch({ identifier: i, target: el, clientX: 195 + (i ? d : -d), clientY: 400 })); const send = (type, touches) => !el.dispatchEvent(new TouchEvent(type, { touches, bubbles: true, cancelable: true })); send('touchstart', two(40)); const h = send('touchmove', two(80)); send('touchend', []); return h; });
+  assert(await pinched()); await p.click('#flip'); await ready(); assert(await pinched()); await p.click('#flip'); await ready();
+  // Buttons are named for what they show, and in landscape the tip doesn't sit on the name
+  assert((await p.getAttribute('#z2', 'aria-label')).includes(await text('#z2')));
+  await p.setViewportSize({ width: 844, height: 390 }); assert(!await vis('#brand')); await p.setViewportSize({ width: 390, height: 844 });
+  // A slow web font doesn't hold up the camera
+  await p.route('https://fonts.googleapis.com/**', () => {}); await p.goto(page, { waitUntil: 'domcontentloaded' }); await ready(); await p.unroute('https://fonts.googleapis.com/**');
 
   // The friends' copy prices things, offers no saving and never touches a Sheet
   require('child_process').execSync('python3 build.py friends', { cwd: __dirname });

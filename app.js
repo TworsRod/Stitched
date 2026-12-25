@@ -500,8 +500,11 @@ const HEADS = {__proto__:null,
   watch_clock:'Photos can\u2019t show it runs. Wind it or ask to see it going.'};
 const NOFIT = ['knife', 'electronics', 'watch_clock', 'other'];
 const kindOf = d => word(d.kind) || 'clothing';
-// A clean logo proves little, so a pass needs the label or maker's mark too
-const judge = d => { if (d.authenticity === 'no_warning_signs' && d.labels_seen !== true) d.authenticity = 'cannot_tell'; };
+// A clean logo proves little, so a pass needs the label or maker's mark too, and a part marked doubtful or wrong is never a pass
+const judge = d => {
+  if (['no_warning_signs', 'cannot_tell'].includes(d.authenticity) && list(d.checks).some(c => ['doubt', 'wrong'].includes(word(c?.result)))) d.authenticity = 'some_doubts';
+  if (d.authenticity === 'no_warning_signs' && d.labels_seen !== true) d.authenticity = 'cannot_tell';
+};
 // Only a used listing of the same item may move the price
 const isUsed = l => word(l.type) !== 'new' && l.same !== false;
 function readPrice(d) {
@@ -773,7 +776,7 @@ async function share(t) {
 function fakeCheck(t) {
   const {d, second} = t.res, [title, tone] = (!(d.authenticity === 'cannot_tell' && d.labels_seen === true) && AUTH[d.authenticity]) || ["Can't tell if it's real from these photos."];
   const checks = list(d.checks).filter(c => c?.what).map(c => ({...c, result:word(c.result)})).slice(0, 7).sort((a, b) => ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(a.result) - ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(b.result));
-  const ask = t.photos.length && !second && d.authenticity !== 'unbranded' && (d.high_sgd >= DEAR || ['some_doubts', 'likely_fake'].includes(d.authenticity));
+  const ask = t.photos.length && !second && d.authenticity !== 'unbranded';
   return [h('h2', {id:'checkHead', textContent:title, className:tone || ''}), second && h('p', {className:'soft small', textContent:second}),
     h('ul', {className:'list'}, ...checks.map(c => { const [i, k] = MARK[c.result] || MARK.not_seen; return h('li', {className:k}, icon(i), h('span', {}, h('span', {className:'sr', textContent:({__proto__:null, ok:'Passed. ', doubt:'Doubtful. ', wrong:'Failed. '})[c.result] || 'Not checked. '}), `${c.what}: ${c.note || (c.result === 'ok' ? 'looks right' : c.result === 'not_seen' ? 'not photographed' : 'look closer')}`)); })),
     ask && h('button', {type:'button', id:'second', className:'btn mini', style:'margin-top:12px', onclick:() => secondLook(t)}, 'Get a second opinion'),
@@ -793,7 +796,7 @@ Reply with only this JSON in plain British English: {"labels_seen":false,"authen
 Use 3 to 7 checks, with not_seen for parts that matter but weren't photographed. "labels_seen" is true only if the photos show, readably, both the brand label and the care or code tag (clothing), the inside label and serial or date code (shoes and bags), or the maker\'s mark, signature, serial or model plate (anything else).`, {images:t.photos.map(p => p.blob), signal:mine.signal, cache:false, modelTier:'complex'});
     if (mine.signal.aborted) return;
     const s = readJSON(res.text), said = auth(s.authenticity); if (!said || !list(s.checks).length) throw 0;
-    const v = {authenticity:said, labels_seen:s.labels_seen}; judge(v);
+    const v = {authenticity:said, labels_seen:s.labels_seen, checks:s.checks}; judge(v);
     const same = v.authenticity === d.authenticity, rank = a => ['some_doubts', 'likely_fake'].indexOf(a) + 1;
     const stricter = rank(d.authenticity) > rank(v.authenticity); // a warning is never taken back
     t.res.second = `Second opinion: ${s.summary || ''}${same ? '' : ` This differs from the first check, so look closely yourself.${stricter ? ' The stricter answer stands.' : ''}`}`;

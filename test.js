@@ -158,6 +158,11 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   // With the label and care tag seen, a clean result still says so
   await reply(look({ labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.getByText('No warning signs seen').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert.equal(await p.locator('#heads').count(), 0); assert(await p.locator('#yours').evaluate(e => !e.hidden));
+  // A passed fake can still be cheap, so a second opinion is offered at any price, and a failed part is a warning even if the summary says otherwise
+  await reply({ text: '{"labels_seen":true,"authenticity":"no_warning_signs","checks":[{"what":"Horse logo","result":"Wrong","note":"Legs are merged"}],"summary":"Merged legs"}' });
+  await p.click('#second'); await p.getByText('Your call').waitFor();
+  await reply(look({ labels_seen: true, checks: [...good.checks, { what: 'Mallet', result: 'doubt', note: 'Lumpy head' }] }), market({})); await p.click('#more'); await p.click('#go'); await p.getByText('Mallet: Lumpy head').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert((await text('#checkHead')).includes('Your call')); assert((await text('#tiles')).includes('Some doubts'));
 
   // Correcting the brand
   await reply(look({ item: 'Chaps jumper', authenticity: 'cannot_tell' }), market({})); await p.fill('#hint', 'Chaps'); await p.click('#fix button'); await p.locator('#item', { hasText: 'Chaps jumper' }).waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });

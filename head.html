@@ -241,8 +241,9 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
       <form id="fix"><label class="soft small" for="hint">Type the brand or item and I'll check the photos again</label><div class="line"><input class="in" id="hint" autocomplete="off" maxlength="80"><button class="btn">Check again</button></div></form>
       <div id="yours">
       <h2>Your sizes</h2>
-      <label class="soft small" for="sizes">Used to say if a piece should fit. Kept only in this browser and sent to Claude with the photos.</label>
+      <label class="soft small" for="sizes">Used to say if a piece should fit. Kept in this browser and your Google Sheet, and sent to Claude with the photos.</label>
       <div class="line"><input class="in" id="sizes" autocomplete="off" maxlength="160"></div>
+      <p class="soft small" id="backup" role="status" hidden></p>
       </div>
       <div id="keep">
       <h2>Save this find</h2>

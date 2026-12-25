@@ -20,7 +20,13 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
       if (a[0] === 'Firecrawl' && a[1] === 'firecrawl_scrape') { (window.mapped ||= []).push(a[2].alexandria.options); if (window.mapFail) throw { code: window.mapFail }; return { payload: { data: { alexandria: [{ data: window.places || { results: [] } }] } } }; }
       if (a[0] === 'Firecrawl') { (window.fired ||= []).push(a[2].query); if (window.fireFail) throw { code: 'tool_error' }; return { payload: { data: { web: window.fire || [] } } }; }
       rows.push(a); if (window.sheetFail) throw { code: window.sheetFail };
-      const [, tool, { range, values }] = a, [, tab, col, n] = range.match(/^(\w+)!([A-Z])(\d*)/), all = tabs();
+      const [, tool, { range, values }] = a;
+      if (range.startsWith("'App data'")) {
+        if (tool === 'update_values') { localStorage.backupTab = JSON.stringify(values); return { payload: {} }; }
+        if (localStorage.failBackup) throw { code: 'tool_error' };
+        return { payload: { range, values: JSON.parse(localStorage.backupTab || '[]') } };
+      }
+      const [, tab, col, n] = range.match(/^(\w+)!([A-Z])(\d*)/), all = tabs();
       if (tool === 'get_values') return { payload: { range, values: n && range.includes(':') && n > 1 ? [all[tab][n - 1] || []] : all[tab] } };
       const at = tool === 'append_values' ? all[tab].length : n - 1, c = col.charCodeAt(0) - 65, row = all[tab][at] || (all[tab][at] = []);
       values[0].forEach((v, i) => { row[c + i] = String(v); }); sessionStorage.tabs = JSON.stringify(all);
@@ -455,6 +461,17 @@ const { chromium } = require('playwright'), assert = require('assert'), path = r
   const cam = () => p.evaluate(() => [document.querySelector('#video').srcObject.getVideoTracks()[0].enabled, asked.length]);
   await ready().catch(() => {}); const [onMapCam, asks] = await cam(); assert.equal(onMapCam, false);
   await p.click('#mapBack'); assert(!await vis('#map')); assert.deepEqual(await cam(), [true, asks]);
+  // The Claude app forgets page storage when it quits: shops, sizes and notes come back from the Sheet
+  const setSizes = v => p.evaluate(v => { const s = document.querySelector('#sizes'); s.value = v; s.onchange({ target: s }); }, v);
+  await setSizes('M top'); await p.waitForFunction(() => (localStorage.backupTab || '').includes('M top'));
+  const stored = () => p.evaluate(() => [localStorage.pins, localStorage.cities, localStorage.sizes]), was0 = await stored(); assert(was0[0].length > 2);
+  const forget = () => p.evaluate(() => { const tab = localStorage.backupTab; localStorage.clear(); localStorage.backupTab = tab; });
+  await forget(); await p.reload(); await ready(); await p.waitForFunction(() => localStorage.sizes); assert.deepEqual(await stored(), was0); assert.equal(await p.inputValue('#sizes'), 'M top');
+  // A Sheet that can't be read is never written over
+  const tab = await p.evaluate(() => localStorage.backupTab);
+  await forget(); await p.evaluate(() => { localStorage.failBackup = 1; }); await p.reload(); await ready(); await setSizes('L'); await p.waitForTimeout(2500);
+  assert.equal(await p.evaluate(() => localStorage.backupTab), tab); assert((await p.textContent('#backup')).includes('Not backed up'));
+  await p.evaluate(() => { delete localStorage.failBackup; });
   await p.goto('file://' + path.resolve(__dirname, 'friends.html')); await ready(); assert(!await vis('#toFinds')); await p.click('#toShops'); assert(await vis('#shops') && !await vis('#map') && !await vis('#toMap')); await p.click('#shopsBack');
   // The photo hint closes for good; messages that need you still show
   assert((await text('#tip')).includes('Snap the whole thing')); await p.click('#tip .x'); assert(!await vis('#tip'));

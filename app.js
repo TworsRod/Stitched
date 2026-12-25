@@ -6,7 +6,8 @@ const link = (href, text, label) => { const a = h('a', {href, target:'_blank', r
 // Answers and saved data can't replace toString or valueOf, run on for pages or hold half a character, any of which broke the screen for good
 const clean = (k, v) => k === 'toString' || k === 'valueOf' ? undefined : typeof v === 'string' ? v.slice(0, 2000).replace(/\p{Surrogate}/gu, '') : v;
 const load = (k, or) => { try { return JSON.parse(localStorage.getItem(k), clean) ?? or; } catch { return or; } };
-const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let onStore = null; // set below, where there is a Sheet to back up to
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} onStore?.(k, v); };
 const list = x => Array.isArray(x) ? x : [];
 
 // Units of each currency per 1 SGD, from frankfurter.dev.
@@ -1220,13 +1221,69 @@ $('convIn').oninput = convert;
 const useCur = c => { pick(c); $('cur').value = home; paintShops(); };
 $('camCur').onchange = e => useCur(e.target.value);
 
+function recall(last) {
+  if (!(last?.res?.d?.item && last.res.d.high_sgd > 0) || [it, ...others].some(t => t.res && t.res.id === last.res.id)) return;
+  others.push(Object.assign(newItem(), {res:{...last.res, listings:list(last.res.listings).filter(l => /^https:\/\//.test(l?.url) && Object.hasOwn(RATES, l.currency))}, price:last.price || '', priceCur:last.priceCur || last.res.cur || '', bought:!!last.bought, paid:String(last.paid || ''), saved:last.saved === 'done' ? 'done' : '', savedRow:Number(last.savedRow) || 0, savedKey:Array.isArray(last.savedKey) ? last.savedKey : null, savedMark:String(last.savedMark || '')}));
+}
+
+/* Backup: the Claude app forgets this page's storage when it quits, so these are also kept in the Sheet's "App data" tab.
+   Nothing is written there before it has been read, or an emptied page would wipe the copy. */
+const KEPT = ['sizes', 'cities', 'pins', 'trip', 'last'], kept = {};
+let pulled = false, syncing = false, dirty = false, keptRows = 0, keptTimer = 0;
+const backupSays = text => { $('backup').textContent = text; $('backup').hidden = false; };
+async function pull() {
+  const got = list((await sheets('get_values', {range:"'App data'!A:A"})).values);
+  // Each cell starts with ~ so that the Sheet never reads a piece as a number, date or formula
+  const text = got.map(r => String(r?.[0] ?? '').slice(1)).join(''), saved = text ? JSON.parse(text, clean) : {};
+  // Written since this page last agreed with the Sheet (another device, or this one was emptied): the Sheet wins a clash
+  const newer = saved.at > load('backupAt', 0);
+  for (const k of KEPT) {
+    const here = kept[k] ?? load(k, null), there = saved[k] ?? null, [old, win] = newer ? [here, there] : [there, here];
+    const v = k === 'cities' || k === 'pins' ? {...old, ...win} : win ?? old;
+    if (v != null) { store(k, v); kept[k] = v; }
+  }
+  keptRows = got.length; pulled = true;
+  dirty = KEPT.some(k => JSON.stringify(kept[k]) !== JSON.stringify(saved[k]));
+  if (!dirty && saved.at) store('backupAt', saved.at);
+  cities = kept.cities; pins = kept.pins; trip = kept.trip ?? trip;
+  if (document.activeElement !== $('sizes')) $('sizes').value = kept.sizes ?? '';
+  recall(kept.last); sync();
+  if (view === 'shops') paintShops();
+  if (mapUp) { named = ''; paintMap(); drawSoon(); }
+}
+async function backUp() {
+  clearTimeout(keptTimer);
+  if (syncing) return;
+  syncing = true;
+  try {
+    if (!pulled) await pull();
+    while (dirty) {
+      dirty = false;
+      const at = Date.now(), values = JSON.stringify({...kept, at}).match(/[\s\S]{1,20000}/gu).map(c => ['~' + c]), used = values.length;
+      while (values.length < keptRows) values.push(['']); // blank what a longer copy left behind
+      keptRows = values.length;
+      await sheets('update_values', {range:`'App data'!A1:A${values.length}`, values});
+      keptRows = used; store('backupAt', at);
+    }
+    backupSays('Shops, sizes and notes are backed up to your Google Sheet.');
+  } catch (e) {
+    dirty = true;
+    backupSays(`Not backed up, so closing the app can lose shops, sizes and notes. ${sheetErr(e, "Couldn't reach your Sheet.")}`);
+  } finally { syncing = false; }
+}
+if (SHEET) {
+  onStore = (k, v) => { if (!KEPT.includes(k)) return; kept[k] = v; dirty = true; clearTimeout(keptTimer); keptTimer = setTimeout(backUp, 2000); };
+  document.addEventListener('visibilitychange', () => { if (dirty) backUp(); });
+}
+
 /* Set-up */
 const names = new Intl.DisplayNames('en-GB', {type:'currency'});
 for (const id of ['cur', 'camCur']) $(id).append(...Object.keys(RATES).map(c => h('option', {value:c, textContent:c, title:names.of(c)})));
 { const z = zone(), mine = load('curZone', null), old = load('cur', null);
   home = mine?.tz === z && Object.hasOwn(RATES, mine.c) ? mine.c : zoneCur(z) || (Object.hasOwn(RATES, old) ? old : 'SGD'); $('cur').value = home; }
 $('cur').onchange = () => { pick(cur()); if (it.res) { it.priceCur = home; keep(it); paintResult(); log(it); } sync(); };
-{ const last = load('last', null); if (last?.res?.d?.item && last.res.d.high_sgd > 0) others.push(Object.assign(newItem(), {res:{...last.res, listings:list(last.res.listings).filter(l => /^https:\/\//.test(l?.url) && Object.hasOwn(RATES, l.currency))}, price:last.price || '', priceCur:last.priceCur || last.res.cur || '', bought:!!last.bought, paid:String(last.paid || ''), saved:last.saved === 'done' ? 'done' : '', savedRow:Number(last.savedRow) || 0, savedKey:Array.isArray(last.savedKey) ? last.savedKey : null, savedMark:String(last.savedMark || '')})); }
+recall(load('last', null));
 others.forEach(log);
 go('camera');
+if (SHEET) backUp();
 }

@@ -16,3 +16,5 @@ It runs as a private page inside Claude, so it uses your own Claude plan and has
 `python3 build.py friends` makes `friends.html`, a copy to share: no Sheet, no saving, no Finds.
 
 `build.py` joins `head.html`, `app.js`, `map.js` and `logo-guide.txt` into `index.html`, which is the page to put in Claude, with the Firecrawl tool `firecrawl_scrape` declared. The Sheet id is left out of the repo on purpose. `test.js` needs Playwright, and fakes both the camera and Claude's answers, so it checks the app's steps and not its prices.
+
+Shops, sizes, notes and the last check are also copied to an "App data" tab in your Sheet and read back on opening, because the Claude app can clear the page's storage when it quits. Don't edit that tab.

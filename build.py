@@ -5,7 +5,7 @@ friends = sys.argv[1:] == ['friends']
 g = open('logo-guide.txt').read().strip()
 assert '</script' not in g.lower()
 head = open('head.html').read()
-if friends: head = head.replace(' Finds can be saved to a Google Sheet.', '')
+if friends: head = head.replace(' Finds can be saved to a Google Sheet.', '').replace('in this browser and your Google Sheet,', 'only in this browser')
 # Streets go in as inert JSON, one block a city, so the browser only reads a city when the map shows it
 def city(f):
     data = open(f).read().split(' = ', 1)[1].rstrip().rstrip(';')

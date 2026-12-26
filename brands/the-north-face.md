@@ -7,26 +7,27 @@
 
 ## Look at
 - Style code on white tag/care label matches model and season (Nuptse NF0A3C8D) [B]
-- Embroidery: aligned half-dome arcs, evenly spaced letters, clean "700" on Nuptse sleeve [B]
-- Care labels: spelling, "NEVER STOP EXPLORING"; RN 61661 (VF Outdoor) / CA30516 [B]
-- Hologram sticker (square logo): rounded corners, sharp, shiny [B, weak]
-- Zips: VISLON where the model has it, crisp YKK, lettered snaps [B]
-- Hang tag size/colour match the garment; faded dark blue, not near black [B]
+- Chest/sleeve embroidery: aligned half-dome arcs, even letters, thick clean "700" [A]
+- Hem product-code tag: bold black, not thin grey [B]
+- Care labels: spelling, "NEVER STOP EXPLORING"; RN 61661 / CA30516 [B]
+- Hologram sticker: sharp, shiny, shaped (rounded/cut) corners [A, weak]
+- Zips: thick, clear stamp, VISLON where model has it [A]
+- Hang tag sharp, dark blue, not near black [A]
 
 ## Red flags
-- Misspellings, run-together words, no care tag [B]
+- Misspellings, no care tag [B]
 - Code from a different model [B]
-- Blurry/misaligned logo, loose threads [B]
-- RN/CA belonging to an unrelated company [B]
-- Metal or coil zip where VISLON is standard; blurred YKK [B]
+- Blurry or crooked logo, thin thread, loose ends [A]
+- Thin narrow zip pull, blurred YKK [A]
+- RN/CA of an unrelated company [B]
 
 ## Do NOT flag
 - Made in Bangladesh, Vietnam, China etc. [B]
 - No hologram, especially older pieces [B]
 - No hang tags on used items [B]
 - "Recycled down" wording; flat loft after storage [B]
-- Unembroidered logos on some models [B]
-- Regional names (e.g. HMLYN) [B]
+- Unembroidered or regional logos (HMLYN) [B]
 
 ## Sources
 - https://www.vereev-ai.com/guides/the-north-face-real-vs-fake
+- https://www.thrifted.com/blogs/the-edit/how-to-spot-fake-the-north-face

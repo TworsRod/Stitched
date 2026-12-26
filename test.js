@@ -25,7 +25,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
     const tabs = () => JSON.parse(sessionStorage.tabs || '{"Finds":[["Date"]],"Recent":[["When"]]}');
     window.tabs = tabs;
     const mcp = { callTool: async (...a) => {
-      if (a[0] === 'Firecrawl' && a[1] === 'firecrawl_scrape') { (window.mapped ||= []).push(a[2].alexandria.options); if (window.mapFail) throw { code: window.mapFail }; return { payload: { data: { alexandria: [{ data: window.places || { results: [] } }] } } }; }
+      if (a[0] === 'Firecrawl' && a[1] === 'firecrawl_scrape') { (window.mapped ||= []).push(...[].concat(a[2].alexandria).map(c => c.options)); if (window.mapFail) throw { code: window.mapFail }; return { payload: { data: { alexandria: [].concat(a[2].alexandria).map(() => ({ data: window.places || { results: [] } })) } } }; }
       if (a[0] === 'Firecrawl') { (window.fired ||= []).push(a[2].query); if (window.fireFail) throw { code: 'tool_error' }; return { payload: { data: { web: window.fire || [] } } }; }
       rows.push(a); if (window.sheetFail) throw { code: window.sheetFail };
       const [, tool, { range, values }] = a;
@@ -432,6 +432,8 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   // Reading a shop's hours, as map.js does it
   const mapSrc = require('fs').readFileSync(path.resolve(__dirname, 'map.js'), 'utf8');
   const openWord = new Function(mapSrc.slice(mapSrc.indexOf('const DAYS'), mapSrc.indexOf('// What Google Maps sent')) + 'return openWord;')();
+  const kindOfPlace = new Function(mapSrc.match(/const kindOfPlace = .*/)[0] + 'return kindOfPlace;')();
+  assert.equal([kindOfPlace('SS2 Night Market', ''), kindOfPlace('Pasar Malam TAR', 'Market'), kindOfPlace('Pasar Karat KL', 'Flea market')].join(), 'night,night,market');
   const open = (hours, t) => openWord({ h: Array(7).fill(hours) }, { day: 1, t });
   assert.deepEqual([open('10\u202fAM–9\u202fPM', 600), open('10\u202fAM–9\u202fPM', 1260), open('12–11\u202fPM', 720), open('6\u202fPM–2\u202fAM', 60), open('Closed', 600), open('ask inside', 600), open('', 600)],
     ['Open now', 'Closed now', 'Open now', 'Open now', 'Closed now', '', '']);
@@ -452,7 +454,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   }
   // A picture that fails is dropped on its own and asked for again, without losing the rest
   const pics = await p.locator('#mapDetail img').count();
-  await p.evaluate(() => document.querySelector('#mapDetail img').onerror()); assert.equal(await p.locator('#mapDetail img').count(), pics - 1);
+  assert.equal(await p.evaluate(() => { document.querySelector('#mapDetail img').onerror(); return document.querySelectorAll('#mapDetail img').length; }), pics - 1); // counted before the next frame asks again
   await p.click('#mapIn'); await p.click('#mapOut'); await p.waitForFunction(n => document.querySelectorAll('#mapDetail img').length >= n, pics);
   await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
   await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
@@ -470,6 +472,17 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   assert((await p.getAttribute('#mapCard a', 'href')).startsWith('https://www.google.com/maps/search/')); assert.equal(await p.getAttribute('#mapCard a[href^=tel]', 'href'), 'tel:+84912345678');
   await p.click('#mapCard summary'); assert((await text('#mapCard')).includes('Monday: Open 24 hours')); await shot('22-map-card-hours');
   await shot('22-map-card'); await p.click('#mapCard .x');
+  // Flea markets: two map searches in local words, and two market lists
+  await p.click('#mapPicks'); await p.selectOption('#what', 'flea'); await p.click('#toMap'); assert.equal(await text('#mapAreaT'), 'Search flea markets here'); await shot('23-flea-map');
+  const had = await p.evaluate(() => mapped.length); await p.click('#mapArea'); await p.waitForFunction(n => mapped.length === n + 2, had);
+  assert.deepEqual(await p.evaluate(() => mapped.slice(-2).map(o => o.query)), ['chợ trời đồ cũ', 'chợ đêm']);
+  await p.waitForFunction(() => document.querySelector('#mapSay').textContent.startsWith('Night markets'));
+  await p.click('#mapPicks'); await p.fill('#area', 'Ipoh');
+  const spot = name => ({ text: JSON.stringify({ country: 'Malaysia', currency: 'MYR', spots: [{ name, sources: ['https://blog.example/f'] }] }), sources: [{ url: 'https://blog.example/f' }] });
+  await reply({ text: JSON.stringify({ sure: true, places: [{ name: 'Ipoh', country: 'Malaysia', level: 'city' }] }) }, spot('Pasar Karat Contoh'), spot('Pasar Malam Contoh')); await p.click('#shopForm button'); await p.getByText('Pasar Malam Contoh').waitFor(); await p.locator('#shopMsg .spin').waitFor({ state: 'detached' });
+  const flea = await text('#shopOut'); assert(flea.indexOf('Flea and second-hand markets') < flea.indexOf('Pasar Karat Contoh') && flea.indexOf('Night, weekend') < flea.indexOf('Pasar Malam Contoh'), flea);
+  assert((await p.evaluate(() => calls.at(-2).prompt)).includes('thieves') && (await p.evaluate(() => fired.at(-1))).startsWith('pasar karat'));
+  await p.selectOption('#what', 'clothes'); await p.click('#toMap');
   // Speed readout: three taps on the credit line. Tapping a shop or the list doesn't redraw the streets.
   const thrice = async () => { for (let i = 0; i < 3; i++) await p.click('#mapNote'); };
   await p.waitForTimeout(400); await thrice(); const redraws = async () => (await text('#meter')).match(/tiles drawn: (\d+)/)[1];

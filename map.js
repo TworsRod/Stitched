@@ -15,8 +15,8 @@ const PLACES = {__proto__:null,
   tokyo:['Tokyo', 35.678, 139.735, [35.63, 139.68, 35.73, 139.79], ['東京']],
   osaka:['Osaka', 34.680, 135.500, [34.63, 135.45, 34.73, 135.55], ['大阪']],
   seoul:['Seoul', 37.550, 126.980, [37.49, 126.89, 37.60, 127.07], ['서울']]};
-const KINDS = {__proto__:null, market:['Markets', '#c62f22'], thrift:['Thrift', '#2e9e5b'], vintage:['Vintage', '#8e4bb8'], other:['Other', '#2459c9']};
-const kindOfPlace = (name, cats) => /market|chợ|bazaar|bazar|ตลาด|市場|시장/i.test(`${name} ${cats}`) ? 'market' : /vintage|古着|빈티지/i.test(`${name} ${cats}`) ? 'vintage' : /used|thrift|second.?hand|consignment|charity|bundle/i.test(`${name} ${cats}`) ? 'thrift' : 'other';
+const KINDS = {__proto__:null, market:['Markets', '#c62f22'], night:['Night markets', '#a85a00'], thrift:['Thrift', '#2e9e5b'], vintage:['Vintage', '#8e4bb8'], other:['Other', '#2459c9']};
+const kindOfPlace = (name, cats) => /night market|pasar malam|chợ đêm|ตลาดนัดกลางคืน|夜市|야시장/i.test(`${name} ${cats}`) ? 'night' : /market|chợ|bazaar|bazar|pasar|car boot|swap meet|brocante|flohmarkt|mercad|mercatino|ตลาด|市場|市场|夜市|蚤の市|시장/i.test(`${name} ${cats}`) ? 'market' : /vintage|古着|빈티지/i.test(`${name} ${cats}`) ? 'vintage' : /used|thrift|second.?hand|consignment|charity|bundle/i.test(`${name} ${cats}`) ? 'thrift' : 'other';
 const hot = p => p.r >= 4.8 && p.rc >= 200;
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // One day's hours ("10 AM–9 PM", "12–11 PM") as minutes from midnight. Null for wording we can't read, so nothing is claimed.
@@ -291,7 +291,7 @@ function paintMap() {
   if (sheetUp) $('mapList').replaceChildren(...mid.slice(0, 100).map(([p, d]) => h('li', {}, h('button', {type:'button', onclick:() => { moveCam(p.la, p.lo, Math.max(cam.s, 20000)); openPin(p.id); }},
     h('i', {style:`background:${(KINDS[p.k] || KINDS.other)[1]}`}), h('span', {}, h('b', {textContent:p.n}), h('span', {className:'soft small', textContent:[openWord(p), rated(p), `${d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1) + ' km'} from centre`].filter(Boolean).join(' · ')}))))));
   $('mapSay').hidden = !mapSay; $('mapSay').textContent = mapSay;
-  $('mapArea').disabled = mapBusy; $('mapAreaT').textContent = mapBusy ? 'Searching…' : 'Search this area';
+  $('mapArea').disabled = mapBusy; $('mapAreaT').textContent = mapBusy ? 'Searching…' : want === 'flea' ? 'Search flea markets here' : 'Search this area';
   $('mapMore').hidden = !nextPage || mapBusy;
   drawSoon();
 }
@@ -300,27 +300,39 @@ function paintMap() {
 async function searchMap(options, then) {
   if (mapBusy) return;
   mapBusy = true; mapSay = ''; paintMap();
+  const asked = [].concat(options); // flea markets ask twice at once, 10 credits each
   try {
     const mcp = window.claude?.use ? await window.claude.use('mcp') : null; if (!mcp) throw {code:'none'};
-    const r = await mcp.callTool('Firecrawl', 'firecrawl_scrape', {objective:'Show second-hand shops and markets on a map', alexandria:{provider:'firecrawl-maps', capability:'businesses/search', options:{...options}}});
-    const one = connectorReplies(r).flatMap(x => list(x.data?.alexandria || x.alexandria))[0];
-    if (!one || (one.error && one.error.code !== 'not_found')) throw {code:'bad'};
-    const found = list(one.data?.results).map(toPin).filter(Boolean);
-    nextPage = one.data?.has_more && typeof one.data.next_cursor === 'string' ? {options:{...options, cursor:one.data.next_cursor}, then} : null;
+    const r = await mcp.callTool('Firecrawl', 'firecrawl_scrape', {objective:'Show second-hand shops and markets on a map', alexandria:(c => c.length > 1 ? c : c[0])(asked.map(o => ({provider:'firecrawl-maps', capability:'businesses/search', options:{...o}})))});
+    const replies = connectorReplies(r).flatMap(x => list(x.data?.alexandria || x.alexandria)).slice(0, asked.length);
+    const good = x => x && (!x.error || x.error.code === 'not_found');
+    if (!replies.some(good)) throw {code:'bad'};
+    const found = replies.flatMap(x => good(x) ? list(x.data?.results) : []).map(toPin).filter(Boolean);
+    const more = replies.flatMap((x, i) => good(x) && x.data?.has_more && typeof x.data.next_cursor === 'string' ? [{...asked[i], cursor:x.data.next_cursor}] : []);
+    nextPage = more.length ? {options:more, then} : null;
     for (const p of found) { delete pins[p.id]; pins[p.id] = p; }
     pins = Object.fromEntries(Object.entries(pins).slice(-400)); store('pins', pins); named = ''; // new names to fit
     tally('searches');
-    mapSay = found.length ? '' : 'Google Maps listed nothing there.';
+    mapSay = !found.length ? 'Google Maps listed nothing there.' : want === 'flea' ? 'Night markets are often mostly new goods and food.' : '';
     then?.(found);
   } catch (e) {
     mapSay = ['none', 'server_not_connected', 'not_granted', 'permission_denied'].includes(e?.code) ? 'The map search needs your Firecrawl connector, and your OK to use it.' : "That search didn't work. Try again.";
   }
   mapBusy = false; paintMap();
 }
-const wanted = () => GOODS[want].buy;
+// Google Maps words for flea markets and night markets, by the drawn city you're near
+const MAPFLEA = {__proto__:null, hanoi:['chợ trời đồ cũ', 'chợ đêm'], hcmc:['chợ trời đồ cũ', 'chợ đêm'], bangkok:['ตลาดนัด ของมือสอง', 'ตลาดนัดกลางคืน'], singapore:['flea market thrift market', 'pasar malam night market'],
+  kualalumpur:['pasar karat flea market', 'pasar malam'], johorbahru:['pasar karat flea market', 'pasar malam'], ipoh:['pasar karat flea market', 'pasar malam'], melaka:['pasar karat flea market', 'pasar malam'], penang:['pasar karat flea market', 'pasar malam'],
+  tokyo:['蚤の市 フリーマーケット', '夜市'], osaka:['蚤の市 フリーマーケット', '夜市'], seoul:['벼룩시장', '야시장']};
+// What to ask Google Maps for: one search, or two for flea markets. at: where the map is, if the search is about that spot
+function wanted(at) {
+  if (want !== 'flea') return [GOODS[want].buy];
+  const near = at && Object.keys(MAPFLEA).map(k => [k, km(at.lat, at.lon, PLACES[k][1], PLACES[k][2])]).sort((a, b) => a[1] - b[1])[0];
+  return near && near[1] < 100 ? MAPFLEA[near[0]] : ['flea market', 'night market'];
+}
 function searchHere() {
   const box = $('mapView'), r = Math.hypot(box.clientWidth, box.clientHeight) / 2 / cam.s * 111.2;
-  searchMap({query:wanted(), latitude:Number(cam.lat.toFixed(5)), longitude:Number(cam.lon.toFixed(5)), radius_km:Math.round(Math.max(1, Math.min(30, r)) * 10) / 10});
+  searchMap(wanted(cam).map(query => ({query, latitude:Number(cam.lat.toFixed(5)), longitude:Number(cam.lon.toFixed(5)), radius_km:Math.round(Math.max(1, Math.min(30, r)) * 10) / 10})));
 }
 function fit(found) {
   if (!found.length) return;
@@ -336,7 +348,7 @@ function findOnMap(typed) {
   picked = null; sheetUp = false; mapSay = '';
   if (city) { moveCam(city[1], city[2], inDetail(city[1], city[2]) ? 16000 : 6000); nextPage = null; }
   else if (shop && t.length > 2) { if (hidden.delete(shop.k)) named = ''; moveCam(shop.la, shop.lo, Math.max(cam.s, 20000)); picked = shop.id; }
-  else return searchMap({query:`${wanted()} in ${typed}`}, fit);
+  else return searchMap(wanted().map(q => ({query:`${q} in ${typed}`})), fit);
   paintMap();
 }
 function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; named = ''; paintMap(); }

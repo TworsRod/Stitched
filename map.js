@@ -135,49 +135,55 @@ function drawTile(s, ref, i, j) {
   return c;
 }
 const drop = layer => { for (const c of layer.tiles.values()) if (c) c.width = 0; layer.el.remove(); }; // Safari frees a canvas's memory only when it's emptied
-/* Some city centres also have ready-made detailed pictures (tiles/, drawn by detail/make.js). The phone only slides
-   them, so the extra detail costs it nothing to draw. Each row: box (south, west, north, east) and zoom levels, as in detail/areas.json. */
-// shortcut: the artifact holds 512 files, so 511 pictures at most; join pictures together before adding places
-const DETAIL = {px:512, areas:[
-  [[1.270, 103.815, 1.325, 103.880], [16000, 40000, 100000]], // Singapore
-  [[3.080, 101.595, 3.178, 101.720], [16000, 48000]], // Kuala Lumpur and Petaling Jaya
-  [[1.455, 103.735, 1.514, 103.800], [16000, 48000]], // Johor Bahru
-  [[5.390, 100.290, 5.445, 100.345], [16000, 48000]], // George Town, Penang
-  [[4.575, 101.060, 4.625, 101.110], [16000, 48000]], // Ipoh
-  [[2.170, 102.225, 2.220, 102.275], [16000, 48000]]]}; // Melaka
+/* Singapore, Malaysia and around also have ready-made detailed pictures, drawn by detail/make.js and kept in the app's
+   upload storage. The phone only slides them. TILES names the file for each "zoom-column-row"; open sea shares one. */
+const TILES = %%TILES%%;
+const DETAIL = {px:1024, levels:[500, 2000, 7000, 16000, 48000, 100000]}; // as in detail/areas.json
 const detailLayers = new Map();
 let detailLevel = 0, detailUp = false, detailBroken = false;
-const inDetail = (la, lo) => DETAIL.areas.some(([[so, we, no, ea]]) => la > so && la < no && lo > we && lo < ea);
+const tileAt = (s, x, y) => TILES[`${s}-${Math.floor(x * s / DETAIL.px)}-${Math.floor(-y * s / DETAIL.px)}`];
+const inDetail = (la, lo) => !!tileAt(16000, lo, la);
+// The zoom level to show: the nearest one whose pictures fill the screen, else a coarser one that does
+function levelFor(w, ht) {
+  const up = ht / 2 / cam.s, side = w / 2 / cam.s / stretch(), P = DETAIL.px;
+  const has = s => {
+    for (let i = Math.floor((cam.lon - side) * s / P); i <= Math.floor((cam.lon + side) * s / P); i++)
+      for (let j = Math.floor(-(cam.lat + up) * s / P); j <= Math.floor(-(cam.lat - up) * s / P); j++) if (!TILES[`${s}-${i}-${j}`]) return false;
+    return true;
+  };
+  const off = s => Math.abs(Math.log(cam.s / s)), near = DETAIL.levels.reduce((a, b) => off(b) < off(a) ? b : a);
+  return DETAIL.levels.filter(s => s <= near).reverse().find(has) || 0;
+}
 // Puts up the pictures the screen needs. True when they fill the whole screen, so no streets need drawing under them.
 function detail(w, ht, pinching) {
-  const str = stretch(), up = ht / 2 / cam.s, side = w / 2 / cam.s / str;
-  const area = DETAIL.areas.find(([[so, we, no, ea]]) => cam.lat + up > so && cam.lat - up < no && cam.lon + side > we && cam.lon - side < ea);
-  const near = area && area[1].reduce((a, b) => Math.abs(Math.log(cam.s / b)) < Math.abs(Math.log(cam.s / a)) ? b : a);
-  // Further out than 10000 the pictures' names are too small to read
-  detailLevel = !area || cam.s < 10000 && !pinching || detailBroken ? 0 : pinching && area[1].includes(detailLevel) ? detailLevel : near;
+  const str = stretch();
+  // mid-pinch the pictures already up are only stretched
+  detailLevel = detailBroken || cam.s < 250 ? 0 : pinching && detailLevel ? detailLevel : levelFor(w, ht);
   if (!detailLevel) { for (const l of detailLayers.values()) l.el.remove(); detailLayers.clear(); return detailUp = false; }
-  const P = DETAIL.px, [so, we, no, ea] = area[0], key = `${detailLevel} ${we}`;
-  let layer = detailLayers.get(key);
-  if (!layer) detailLayers.set(key, layer = {s:detailLevel, str, el:h('div', {className:'mapLayer'}), imgs:new Map(), i0:Math.floor(we * str * detailLevel / P), j0:Math.floor(-no * detailLevel / P)});
+  const P = DETAIL.px, s = detailLevel;
+  let layer = detailLayers.get(s);
+  if (!layer) detailLayers.set(s, layer = {s, el:h('div', {className:'mapLayer'}), imgs:new Map(), i0:Math.floor(cam.lon * s / P), j0:Math.floor(-cam.lat * s / P)});
   if (layer.el !== $('mapDetail').lastChild) $('mapDetail').append(layer.el);
-  for (const l of detailLayers.values()) { const k = cam.s / l.s; l.el.style.transform = `translate(${w / 2 + (l.i0 * P - cam.lon * l.str * l.s) * k}px, ${ht / 2 + (l.j0 * P + cam.lat * l.s) * k}px) scale(${k})`; }
-  const s = layer.s, k = cam.s / s, cx = cam.lon * str * s, cy = -cam.lat * s;
-  const range = m => [Math.floor((cx - (w / 2 + m) / k) / P), Math.floor((cx + (w / 2 + m) / k) / P), Math.floor((cy - (ht / 2 + m) / k) / P), Math.floor((cy + (ht / 2 + m) / k) / P)];
-  const [a, b, c, d] = range(0), [e, f, g, q] = range(200), i1 = Math.floor(ea * str * s / P), j1 = Math.floor(-so * s / P), wanted = new Set();
+  // The pictures are drawn with no east-west squeeze, so it is put on here
+  for (const l of detailLayers.values()) { const k = cam.s / l.s; l.el.style.transform = `translate(${w / 2 + (l.i0 * P - cam.lon * l.s) * k * str}px, ${ht / 2 + (l.j0 * P + cam.lat * l.s) * k}px) scale(${k * str}, ${k})`; }
+  const k = cam.s / s, cx = cam.lon * s, cy = -cam.lat * s;
+  const range = m => [Math.floor((cx - (w / 2 + m) / k / str) / P), Math.floor((cx + (w / 2 + m) / k / str) / P), Math.floor((cy - (ht / 2 + m) / k) / P), Math.floor((cy + (ht / 2 + m) / k) / P)];
+  const [a, b, c, d] = range(0), [e, f, g, q] = range(100), wanted = new Set();
   let ready = true;
-  for (let i = Math.max(e, layer.i0); i <= Math.min(f, i1); i++) for (let j = Math.max(g, layer.j0); j <= Math.min(q, j1); j++) {
-    const at = `${i}-${j}`; wanted.add(at);
+  for (let i = e; i <= f; i++) for (let j = g; j <= q; j++) {
+    const at = `${i}-${j}`, id = TILES[`${s}-${at}`];
+    if (!id) continue;
+    wanted.add(at);
     let img = layer.imgs.get(at);
     if (!img) {
-      img = h('img', {alt:'', decoding:'async', onload:drawSoon, onerror:() => { detailBroken = true; drawSoon(); }, src:`tiles/${s}-${at}.webp`}); // no pictures: the drawn streets do
+      img = h('img', {alt:'', decoding:'async', onload:drawSoon, onerror:() => { detailBroken = true; drawSoon(); }, src:`/_blob/${id}`}); // no pictures: the drawn streets do
       img.style.left = `${(i - layer.i0) * P}px`; img.style.top = `${(j - layer.j0) * P}px`; layer.el.append(img); layer.imgs.set(at, img);
     }
     if (i >= a && i <= b && j >= c && j <= d && !img.naturalWidth) ready = false;
   }
-  for (const [at, img] of layer.imgs) { if (layer.imgs.size <= 16) break; if (!wanted.has(at)) { img.remove(); layer.imgs.delete(at); } } // each is about 4 MB once shown
+  for (const [at, img] of layer.imgs) { if (layer.imgs.size <= 6) break; if (!wanted.has(at)) { img.remove(); layer.imgs.delete(at); } } // each is about 16 MB once shown
   if (ready) for (const [old, l] of detailLayers) if (l !== layer) { l.el.remove(); detailLayers.delete(old); }
-  const inside = a >= layer.i0 && b <= i1 && c >= layer.j0 && d <= j1;
-  return detailUp = inside && (ready || detailUp); // once up, a picture still on its way doesn't bring the drawing back
+  return detailUp = ready || detailUp; // once up, a picture still on its way doesn't bring the drawing back
 }
 // Slides the layers to the camera, then draws a few of the tiles still missing
 function frame() {
@@ -216,7 +222,7 @@ function frame() {
     if (!missing.some(t => t.shown) && !pinching) for (const [old, l] of layers) if (l !== layer) { drop(l); layers.delete(old); }
     if (missing.length && !pinching) drawSoon();
   }
-  $('mapNote').textContent = Object.values(PLACES).some(([, , , [so, we, no, ea]]) => Math.abs(cam.lat - (so + no) / 2) < (no - so) / 2 + ht / 2 / cam.s && Math.abs(cam.lon - (we + ea) / 2) < (ea - we) / 2 + w / 2 / cam.s / stretch()) ? `Streets © OpenStreetMap${detailLevel ? ', Overture Maps' : ''}` : 'No street drawing here yet. Shops still show.';
+  $('mapNote').textContent = detailLevel || Object.values(PLACES).some(([, , , [so, we, no, ea]]) => Math.abs(cam.lat - (so + no) / 2) < (no - so) / 2 + ht / 2 / cam.s && Math.abs(cam.lon - (we + ea) / 2) < (ea - we) / 2 + w / 2 / cam.s / stretch()) ? `Streets © OpenStreetMap${detailLevel ? ', Overture Maps' : ''}` : 'No street drawing here yet. Shops still show.';
   placePins(inReach(w, ht, 30));
   placeNames(w, ht);
   $('mapNames').hidden = pinching; // names picked for another zoom would pile up mid-pinch
@@ -238,8 +244,7 @@ function pickNames(w, ht) {
     mapNames.push({la, lo, dy, el:h('span', {className:kind, textContent:text})});
   };
   for (const [p] of at) write(p.n.length > 28 ? p.n.slice(0, 27) + '…' : p.n, p.la, p.lo, 27, 'shopName', '700 12px system-ui');
-  if (cam.s > 2500) for (const city of paths.values()) for (const [name, lon, lat] of city.names) {
-    if (detailLevel && inDetail(lat / 1e5, lon / 1e5)) continue; // the pictures have their own
+  if (cam.s > 2500 && !detailLevel) for (const city of paths.values()) for (const [name, lon, lat] of city.names) {
     const [x, y] = toXY(lat / 1e5, lon / 1e5, w, ht); if (x > -160 && x < w + 160 && y > -160 && y < ht + 160) write(name, lat / 1e5, lon / 1e5, 0, 'areaName', '500 11px system-ui');
   }
   $('mapNames').replaceChildren(...mapNames.map(n => n.el));

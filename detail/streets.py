@@ -5,7 +5,7 @@ repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, repo)
 from mapdata import build
 name = sys.argv[1]
-read = lambda k: json.load(open(k + '.json'))
+read = lambda k: (json.loads(l) for l in open(k + '.jsonl'))
 def parts(g):  # every line or outer ring as a list of points
     t, c = g['type'], g.get('coordinates')
     return [c] if t == 'LineString' else c if t == 'MultiLineString' else [c[0]] if t == 'Polygon' else [p[0] for p in c] if t == 'MultiPolygon' else []

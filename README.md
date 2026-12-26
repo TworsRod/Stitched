@@ -10,7 +10,7 @@ It runs as a private page inside Claude, so it uses your own Claude plan and has
 
 ## Build and test
 
-    STITCHED_SHEET=<your Google Sheet id> python3 build.py
+    STITCHED_SHEET=<your Google Sheet id> STITCHED_TILES=<tiles.json> python3 build.py
     node test.js
 
 `python3 build.py friends` makes `friends.html`, a copy to share: no Sheet, no saving, no Finds.
@@ -19,4 +19,4 @@ It runs as a private page inside Claude, so it uses your own Claude plan and has
 
 Shops, sizes, notes and the last check are also copied to an "App data" tab in your Sheet and read back on opening, because the Claude app can clear the page's storage when it quits. Don't edit that tab.
 
-Central Singapore, Kuala Lumpur with Petaling Jaya, Johor Bahru, George Town, Ipoh and Melaka have detailed map pictures in `tiles/`, served beside the page (publish them with it). `detail/` draws them: see the top of each script. Map data © OpenStreetMap contributors and Overture Maps Foundation, ODbL.
+Singapore, Malaysia and the land and sea around have ready-made map pictures, kept in the artifact's upload storage (declare the `assets` capability). `detail/` draws them (`get.py`, then `make.js`) and `upload.py` names them for upload; map data © OpenStreetMap contributors and Overture Maps Foundation, ODbL.

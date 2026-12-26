@@ -1,4 +1,5 @@
-# Joins the parts into index.html. Needs STITCHED_SHEET, the id of the Google Sheet that finds are saved to.
+# Joins the parts into index.html. Needs STITCHED_SHEET, the id of the Google Sheet that finds are saved to, and
+# STITCHED_TILES, a JSON file naming the uploaded map picture for each "zoom-column-row" (see detail/upload.py).
 # `python3 build.py friends` makes friends.html instead: a copy to share, with no Sheet and no saving.
 import glob, os, sys
 friends = sys.argv[1:] == ['friends']
@@ -12,6 +13,8 @@ def city(f):
     assert '</' not in data and '<!--' not in data
     return f'<script type="application/json" id="streets-{os.path.basename(f)[:-3]}">{data}</script>\n'
 streets = '' if friends else ''.join(map(city, sorted(glob.glob('maps/*.js'))))
-o = head.replace('%%GUIDE%%', g) + streets + '<script>\n' + open('app.js').read().replace('/* Set-up */', open('map.js').read() + '/* Set-up */').replace('%%SHEET%%', ('' if friends else os.environ['STITCHED_SHEET'])) + '</script>\n</body>\n</html>\n'
+# Which upload-storage file holds which map picture. Kept out of the repo, like the Sheet id.
+tiles = '{}' if friends else open(os.environ['STITCHED_TILES']).read().strip()
+o = head.replace('%%GUIDE%%', g) + streets + '<script>\n' + open('app.js').read().replace('/* Set-up */', open('map.js').read().replace('%%TILES%%', tiles) + '/* Set-up */').replace('%%SHEET%%', ('' if friends else os.environ['STITCHED_SHEET'])) + '</script>\n</body>\n</html>\n'
 open('friends.html' if friends else 'index.html', 'w').write(o)
 print(len(o))

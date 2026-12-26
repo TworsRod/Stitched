@@ -276,6 +276,7 @@ const SHOTS = ['Snap the whole thing, then any label or maker’s mark', 'Now th
 function removePhoto(i) {
   URL.revokeObjectURL(it.photos[i].url); it.photos.splice(i, 1); it.msg = null;
   if (!it.photos.length && !it.res) { it.asks = []; it.price = ''; it.hint = ''; }
+  else if (it.res && !it.photos.some(p => p.priced)) { it.asks = []; it.hint = ''; } // whatever is photographed next is another item
   sync();
   ($('strip').children[i] || $('strip').lastElementChild || $('shutter')).focus({preventScroll:true});
 }
@@ -472,7 +473,8 @@ Reply with only this JSON, keys in this order, in plain British English with sho
 }
 // What a connector answered. A long answer can arrive as an attached file, not as the payload.
 function connectorReplies(r) {
-  const json = x => { try { return typeof x === 'string' ? JSON.parse(x, clean) : x; } catch {} };
+  // The envelope isn't cut to length, only kept safe: a backup's cells are long, and whoever reads the values cleans them
+  const safe = (k, v) => typeof v === 'string' ? v : clean(k, v), json = x => { try { return typeof x === 'string' ? JSON.parse(x, safe) : x; } catch {} };
   const file = c => c?.resource?.text || (c?.resource?.blob && new TextDecoder().decode(Uint8Array.from(atob(c.resource.blob), x => x.charCodeAt(0))));
   return [r?.payload, ...list(r?.content).map(c => c?.text || file(c))].map(json).filter(x => x && typeof x === 'object');
 }
@@ -905,7 +907,7 @@ $('paid').oninput = e => { it.paid = e.target.value.trim(); keep(it); paintSave(
 
 /* Saving a find to the Google Sheet: one row, only on a tap */
 const SHEET = '%%SHEET%%', SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET}/edit`;
-const SAVE_ERR = {server_not_connected:"Google Sheets isn't connected. Turn it on in claude.ai under Settings, Connectors.", needs_reauth:'Google Sheets needs you to sign in again, in claude.ai under Settings, Connectors.', not_in_manifest:"This page wasn't allowed to use Google Sheets. Reload it and allow it when asked.", blocked_by_policy:"Google Sheets isn't available to this page.", tool_error:"Google wouldn't add the row. Check that you can open the Sheet.", unreadable:"I couldn't read your Sheet's answer. Open the Sheet to check.", response_too_large:"Your Sheet's answer is too long for this page. Open the Sheet instead."};
+const SAVE_ERR = {not_granted:"Google Sheets wasn't allowed. Reload the page and allow it when asked.", approval_required:'Allow Google Sheets when Claude asks, then try again.', server_not_connected:"Google Sheets isn't connected. Turn it on in claude.ai under Settings, Connectors.", needs_reauth:'Google Sheets needs you to sign in again, in claude.ai under Settings, Connectors.', not_in_manifest:"This page wasn't allowed to use Google Sheets. Reload it and allow it when asked.", blocked_by_policy:"Google Sheets isn't available to this page.", tool_error:"Google wouldn't add the row. Check that you can open the Sheet.", unreadable:"I couldn't read your Sheet's answer. Open the Sheet to check.", response_too_large:"Your Sheet's answer is too long for this page. Open the Sheet instead."};
 // Text from Claude must not start like a formula
 const txt = x => String(x ?? '').replace(/^[\s=+\-@']+/, '').slice(0, 300), two = n => Math.round(n * 100) / 100;
 async function sheets(tool, args) {
@@ -920,7 +922,13 @@ const sheetErr = (e, or) => e?.code === 'none' ? "Saving doesn't work in this vi
 const priceCurOf = t => t.priceCur || t.res.cur || home;
 // What you paid, in S$, if you typed it
 const paidSGD = t => { const c = priceCurOf(t), p = t.bought && priceOf(t.paid, c); return p && toSGD(p, c) >= TINY ? two(toSGD(p, c)) : ''; };
-const markOf = t => JSON.stringify([t.bought, paidSGD(t)]);
+// The row's shop price (D:F) and fake check (K)
+const shopCells = t => { const c = priceCurOf(t), p = priceOf(t.price, c); return p && toSGD(p, c) >= TINY ? [p, c, two(toSGD(p, c))] : ['', '', '']; }; // a typing slip isn't saved
+const fakeCell = d => txt((AUTH[d.authenticity] || ["Can't tell"])[0]);
+// What the row holds that can still change
+const markOf = t => JSON.stringify([t.bought, paidSGD(t), shopCells(t), fakeCell(t.res.d)]);
+// Bought and paid can also be edited in My finds, so they are only written over when changed here
+const boughtChanged = (mark, old) => { const [b, p] = JSON.parse(mark), [wb, wp] = JSON.parse(old || '[]'); return b !== wb || p !== wp; };
 function paintSave(t) {
   const done = t.saved === 'done', changed = done && !!t.savedKey && markOf(t) !== t.savedMark, busy = t.saved === 'busy';
   $('bought').checked = t.bought; $('bought').disabled = busy || (done && !t.savedKey);
@@ -942,17 +950,28 @@ async function markRow(key, n, bought, paid) {
   await sheets('update_values', {range:`Finds!P${i}`, values:[[bought ? paid : '']]});
   return i;
 }
+// The same for a find saved from this screen, where the shop price or the fake check may have changed too
+async function updateRow(t, mark, old) {
+  const i = await findRow(t.savedKey, t.savedRow); if (!i) throw {code:'moved'};
+  const [bought, paid, shop, fake] = JSON.parse(mark), [, , wasShop, wasFake] = JSON.parse(old || '[]');
+  const put = (range, row) => sheets('update_values', {range, values:[row]});
+  if (String(shop) !== String(wasShop)) await put(`Finds!D${i}:F${i}`, shop);
+  if (fake !== wasFake) await put(`Finds!K${i}`, [fake]);
+  if (boughtChanged(mark, old)) { await put(`Finds!I${i}`, [bought ? 'Yes' : 'No']); await put(`Finds!P${i}`, [bought ? paid : '']); }
+  return i;
+}
 $('save').onclick = async () => {
-  const t = it, d = t.res.d, c = cur(), p = priceOf(t.price, c), paid = p && toSGD(p, c) >= TINY ? p : 0; // a typing slip isn't saved
+  const t = it, d = t.res.d, c = priceCurOf(t);
   const was = t.saved; if (was === 'busy' || (was === 'done' && !t.savedKey)) return;
-  const mark = markOf(t), bought = t.bought, spent = paidSGD(t);
+  const mark = markOf(t), old = t.savedMark, bought = t.bought, spent = paidSGD(t), shop = shopCells(t);
   t.saved = 'busy'; t.saveMsg = ''; paintResult();
   try {
-    if (was === 'done') t.savedRow = await markRow(t.savedKey, t.savedRow, bought, spent);
+    if (was === 'done') t.savedRow = await updateRow(t, mark, old);
     else {
-      const row = [today(), txt(d.item), txt(t.res.city ?? (trip?.cur === c ? trip.city : '')), paid || '', paid ? c : '', paid ? two(toSGD(paid, c)) : '', two(d.low_sgd), two(d.high_sgd), bought ? 'Yes' : 'No', txt(d.size) && `'${txt(d.size)}`, /* or 10-12 becomes a date */ txt((AUTH[d.authenticity] || ["Can't tell"])[0]), txt(d.era), txt(d.origin), txt(basis(t.res)), t.res.listings[0]?.url || '', spent];
+      const row = [today(), txt(d.item), txt(t.res.city ?? (trip?.cur === c ? trip.city : '')), ...shop, two(d.low_sgd), two(d.high_sgd), bought ? 'Yes' : 'No', txt(d.size) && `'${txt(d.size)}`, /* or 10-12 becomes a date */ fakeCell(d), txt(d.era), txt(d.origin), txt(basis(t.res)), t.res.listings[0]?.url || '', spent];
       const at = t.savedKey ? await findRow(t.savedKey, t.savedRow) : 0;
-      if (at) await sheets('update_values', {range:`Finds!B${at}:P${at}`, values:[row.slice(1)]}); // the date stays
+      if (at && boughtChanged(mark, old)) await sheets('update_values', {range:`Finds!B${at}:P${at}`, values:[row.slice(1)]}); // the date stays
+      else if (at) { await sheets('update_values', {range:`Finds!B${at}:H${at}`, values:[row.slice(1, 8)]}); await sheets('update_values', {range:`Finds!J${at}:O${at}`, values:[row.slice(9, 15)]}); }
       const out = at ? null : await sheets('append_values', {range:'Finds!A1:P1', values:[row]});
       t.savedRow = at || Number(String(out.updates?.updatedRange || '').match(/![A-Z]+(\d+)/)?.[1]) || 0;
       t.savedKey = [txt(d.item), two(d.low_sgd), two(d.high_sgd)];
@@ -1269,21 +1288,29 @@ function recall(last) {
 const KEPT = ['sizes', 'cities', 'pins', 'trip', 'last'], kept = {};
 let pulled = false, syncing = false, dirty = false, keptRows = 0, keptTimer = 0;
 const backupSays = text => { $('backup').textContent = text; $('backup').hidden = false; };
+// What this page and the Sheet last agreed on; before the first read, what the page opened with
+let base = Object.fromEntries(KEPT.map(k => [k, load(k, null)]));
 async function pull() {
   const got = list((await sheets('get_values', {range:"'App data'!A:A"})).values);
   // Each cell starts with ~ so that the Sheet never reads a piece as a number, date or formula
-  const text = got.map(r => String(r?.[0] ?? '').slice(1)).join(''), saved = text ? JSON.parse(text, clean) : {};
-  // Written since this page last agreed with the Sheet (another device, or this one was emptied): the Sheet wins a clash
-  const newer = saved.at > load('backupAt', 0);
+  const text = got.map(r => String(r?.[0] ?? '').slice(1)).join(''), read = () => text ? JSON.parse(text, clean) : {}, saved = read();
+  // Changed here since then wins. Otherwise the Sheet does, unless this is the first read and the page's copy is newer.
+  const theirs = pulled || saved.at > load('backupAt', 0), differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+  // What matches is left as the same object, so a note box still on screen keeps writing to the live list
+  const choose = (here, there, was, mine = differs(here, was)) => !differs(here, there) || mine || !theirs ? here ?? there : there ?? here;
+  let changed = !pulled;
   for (const k of KEPT) {
-    const here = kept[k] ?? load(k, null), there = saved[k] ?? null, [old, win] = newer ? [here, there] : [there, here];
-    const v = k === 'cities' || k === 'pins' ? {...old, ...win} : win ?? old;
-    if (v != null) { store(k, v); kept[k] = v; }
+    const here = kept[k] ?? load(k, null), there = saved[k] ?? null, was = base[k] ?? null;
+    // shortcut: shops merge a city at a time, so two devices editing one city at once keep only one side's edits
+    const v = (k === 'cities' || k === 'pins') && (here || there) ? Object.fromEntries(Object.keys({...there, ...here}).map(c => [c, choose(here?.[c], there?.[c], was?.[c], was?.[c] !== undefined && differs(here?.[c], was[c]))])) : choose(here, there, was);
+    // Not through store(): taking in the Sheet's copy isn't a change of its own
+    if (v != null) { if (k === 'pins') for (const id of Object.keys(v).slice(0, -400)) delete v[id]; /* or merging brings trimmed pins back for good */ const moved = differs(v, here); changed ||= moved; try { localStorage.setItem(k, JSON.stringify(v)); } catch {} kept[k] = moved ? v : here; }
   }
-  keptRows = got.length; pulled = true;
-  dirty = KEPT.some(k => JSON.stringify(kept[k]) !== JSON.stringify(saved[k]));
+  base = read(); keptRows = got.length; pulled = true;
+  dirty = KEPT.some(k => differs(kept[k], saved[k]));
   if (!dirty && saved.at) store('backupAt', saved.at);
-  cities = kept.cities; pins = kept.pins; trip = kept.trip ?? trip;
+  if (!changed) return; // don't redraw under someone typing
+  cities = kept.cities ?? cities; pins = kept.pins ?? pins; trip = kept.trip ?? trip;
   if (document.activeElement !== $('sizes')) $('sizes').value = kept.sizes ?? '';
   recall(kept.last); sync();
   if (view === 'shops') paintShops();
@@ -1294,15 +1321,16 @@ async function backUp() {
   if (syncing) return;
   syncing = true;
   try {
-    if (!pulled) await pull();
-    while (dirty) {
+    do {
+      await pull(); // another device or an older tab may have written since
+      if (!dirty) break;
       dirty = false;
-      const at = Date.now(), values = JSON.stringify({...kept, at}).match(/[\s\S]{1,20000}/gu).map(c => ['~' + c]), used = values.length;
+      const at = Date.now(), json = JSON.stringify({...kept, at}), values = json.match(/[\s\S]{1,20000}/gu).map(c => ['~' + c]), used = values.length;
       while (values.length < keptRows) values.push(['']); // blank what a longer copy left behind
       keptRows = values.length;
       await sheets('update_values', {range:`'App data'!A1:A${values.length}`, values});
-      keptRows = used; store('backupAt', at);
-    }
+      keptRows = used; base = JSON.parse(json, clean); store('backupAt', at);
+    } while (dirty);
     backupSays('Shops, sizes and notes are backed up to your Google Sheet.');
   } catch (e) {
     dirty = true;

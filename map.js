@@ -176,7 +176,7 @@ function detail(w, ht, pinching) {
     wanted.add(at);
     let img = layer.imgs.get(at);
     if (!img) {
-      img = h('img', {alt:'', decoding:'async', onload:drawSoon, onerror:() => { img.remove(); layer.imgs.delete(at); }, src:`/_blob/${id}`}); // a failed one is asked for again when the map next moves
+      img = h('img', {alt:'', decoding:'async', onload:drawSoon, onerror:() => { img.remove(); layer.imgs.delete(at); $('mapNote').textContent = "Map pictures didn't load. Move the map to try again."; }, src:`/_blob/${id}`}); // a failed one is asked for again when the map next moves
       img.style.left = `${(i - layer.i0) * P}px`; img.style.top = `${(j - layer.j0) * P}px`; layer.el.append(img); layer.imgs.set(at, img);
     }
     if (i >= a && i <= b && j >= c && j <= d && !img.naturalWidth) ready = false;
@@ -283,7 +283,9 @@ function openPin(id) { picked = id; sheetUp = false; paintMap(); }
 function paintMap() {
   const p = picked && pins[picked];
   $('mapCard').hidden = !p;
-  if (p) $('mapCard').replaceChildren(h('button', {type:'button', className:'x', onclick:() => { picked = null; paintMap(); }}, icon('x'), h('span', {className:'sr', textContent:'Close'})), ...shopCard(p).filter(Boolean));
+  // Rebuilt only when what it shows changes, or a drag would close the hours being read
+  const shown = p && JSON.stringify([p, openWord(p)]);
+  if (p && $('mapCard').dataset.shown !== shown) $('mapCard').dataset.shown = shown, $('mapCard').replaceChildren(h('button', {type:'button', className:'x', onclick:() => { picked = null; paintMap(); }}, icon('x'), h('span', {className:'sr', textContent:'Close'})), ...shopCard(p).filter(Boolean));
   const mid = onMap().map(p => [p, km(cam.lat, cam.lon, p.la, p.lo)]).filter(([, d]) => d < 25).sort((a, b) => a[1] - b[1]);
   $('mapCount').textContent = mid.length ? `${mid.length} ${mid.length === 1 ? 'shop' : 'shops'} nearby` : 'No shops loaded here yet';
   $('mapCount').setAttribute('aria-expanded', sheetUp);
@@ -301,6 +303,7 @@ async function searchMap(options, then) {
   if (mapBusy) return;
   mapBusy = true; mapSay = ''; paintMap();
   const asked = [].concat(options); // flea markets ask twice at once, 10 credits each
+  const from = cam;
   try {
     const mcp = window.claude?.use ? await window.claude.use('mcp') : null; if (!mcp) throw {code:'none'};
     const r = await mcp.callTool('Firecrawl', 'firecrawl_scrape', {objective:'Show second-hand shops and markets on a map', alexandria:(c => c.length > 1 ? c : c[0])(asked.map(o => ({provider:'firecrawl-maps', capability:'businesses/search', options:{...o}})))});
@@ -314,7 +317,7 @@ async function searchMap(options, then) {
     pins = Object.fromEntries(Object.entries(pins).slice(-400)); store('pins', pins); named = ''; // new names to fit
     tally('searches');
     mapSay = !found.length ? 'Google Maps listed nothing there.' : want === 'flea' ? 'Night markets are often mostly new goods and food.' : '';
-    then?.(found);
+    if (cam === from) then?.(found); // the map was moved while waiting: leave it where it is
   } catch (e) {
     mapSay = ['none', 'server_not_connected', 'not_granted', 'permission_denied'].includes(e?.code) ? 'The map search needs your Firecrawl connector, and your OK to use it.' : "That search didn't work. Try again.";
   }
@@ -340,14 +343,18 @@ function fit(found) {
   const span = a => Math.max(.02, a[Math.floor((a.length - 1) * .85)] - a[Math.floor((a.length - 1) * .15)]);
   moveCam(mid(las), mid(los), Math.min($('mapView').clientHeight / span(las), $('mapView').clientWidth / span(los)) * .7);
 }
-// A shop already loaded, then a city we know, then a search
+// A city we know, then a shop already loaded, then a search
+let lastFind = '';
 function findOnMap(typed) {
   const t = plain(typed);
-  const shop = Object.values(pins).find(p => plain(p.n).includes(t));
-  const city = Object.values(PLACES).find(([name, , , , also]) => plain(name) === t || also.includes(t));
+  // Asking again for the same words, with that shop's card still open, searches Google Maps instead
+  const shop = !(t === lastFind && picked) && Object.values(pins).find(p => plain(p.n).includes(t));
+  lastFind = t;
+  const city = Object.values(PLACES).find(([name, , , , also]) => plain(name) === t || also.some(a => plain(a) === t));
   picked = null; sheetUp = false; mapSay = '';
-  if (city) { moveCam(city[1], city[2], inDetail(city[1], city[2]) ? 16000 : 6000); nextPage = null; }
-  else if (shop && t.length > 2) { if (hidden.delete(shop.k)) named = ''; moveCam(shop.la, shop.lo, Math.max(cam.s, 20000)); picked = shop.id; }
+  if (!city && mapBusy) mapSay = 'Still searching. Try again in a moment.';
+  else if (city) { moveCam(city[1], city[2], inDetail(city[1], city[2]) ? 16000 : 6000); nextPage = null; }
+  else if (shop && t.length > 2) { if (hidden.delete(shop.k)) named = ''; moveCam(shop.la, shop.lo, Math.max(cam.s, 20000)); picked = shop.id; mapSay = 'A shop you saved. Search again to ask Google Maps.'; }
   else return searchMap(wanted().map(q => ({query:`${q} in ${typed}`})), fit);
   paintMap();
 }
@@ -356,7 +363,7 @@ function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; nam
 /* Drag, pinch, wheel and arrow keys */
 {
   const box = $('mapView'), fingers = new Map();
-  let moved = 0;
+  let moved = 0, wheeled = 0;
   const mid = () => { const [a, b = a] = [...fingers.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
   const local = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   box.addEventListener('pointerdown', e => { if (!fingers.size) moved = 0; fingers.set(e.pointerId, local(e)); down = fingers.size; });
@@ -369,10 +376,10 @@ function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; nam
     panBy(x - x0, y - y0); if (d0 && d) zoomAt(d / d0, x, y);
   });
   const lift = e => { if (!fingers.delete(e.pointerId)) return; down = fingers.size; if (!down && moved >= 6) paintMap(); };
-  box.addEventListener('pointerup', lift); box.addEventListener('pointercancel', lift); box.addEventListener('lostpointercapture', lift);
+  box.addEventListener('pointerup', lift); box.addEventListener('pointercancel', lift); box.addEventListener('lostpointercapture', e => { if (e.target === box) lift(e); }); // a pin losing its own touch to the map isn't the finger lifting
   box.addEventListener('click', e => { if (moved >= 6) { e.stopPropagation(); e.preventDefault(); } }, true);
-  box.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY / 400), ...local(e)); }, {passive:false});
-  box.addEventListener('keydown', e => { const d = {ArrowLeft:[80, 0], ArrowRight:[-80, 0], ArrowUp:[0, 80], ArrowDown:[0, -80]}[e.key]; if (d) { e.preventDefault(); panBy(...d); } });
+  box.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY / 400), ...local(e)); clearTimeout(wheeled); wheeled = setTimeout(paintMap, 200); }, {passive:false}); // the count and list follow once the wheel rests
+  box.addEventListener('keydown', e => { const d = {ArrowLeft:[80, 0], ArrowRight:[-80, 0], ArrowUp:[0, 80], ArrowDown:[0, -80]}[e.key]; if (d) { e.preventDefault(); panBy(...d); paintMap(); } });
 }
 new ResizeObserver(drawSoon).observe($('mapView'));
 const zoomMid = k => () => zoomAt(k, $('mapView').clientWidth / 2, $('mapView').clientHeight / 2);

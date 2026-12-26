@@ -437,6 +437,18 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   const open = (hours, t) => openWord({ h: Array(7).fill(hours) }, { day: 1, t });
   assert.deepEqual([open('10\u202fAM–9\u202fPM', 600), open('10\u202fAM–9\u202fPM', 1260), open('12–11\u202fPM', 720), open('6\u202fPM–2\u202fAM', 60), open('Closed', 600), open('ask inside', 600), open('', 600)],
     ['Open now', 'Closed now', 'Open now', 'Open now', 'Closed now', '', '']);
+  // A price typed after saving reaches the row, without undoing what My finds says was bought and paid
+  await fresh(); await cur('VND'); await snap(1); await priced({ shop_price: { amount: 0 } }); await p.click('#save'); await p.getByText('Open the Sheet').waitFor();
+  await p.evaluate(() => { const all = tabs(), r = all.Finds.at(-1); r[8] = 'Yes'; r[15] = '25'; sessionStorage.tabs = JSON.stringify(all); });
+  const sheetRow = () => p.evaluate(() => { const r = tabs().Finds.at(-1); return [r[3], r[4], r[8], r[15]]; });
+  await p.fill('#price', '900000'); await p.locator('#price').blur(); assert.equal(await text('#save'), 'Update my Sheet'); await p.click('#save'); await p.getByText('Saved', { exact: true }).waitFor();
+  assert.deepEqual(await sheetRow(), ['900000', 'VND', 'Yes', '25']);
+  // ...nor does a re-check of the same item
+  await reply(look({ item: 'Renamed' }), market({})); await p.fill('#hint', 'x'); await p.click('#fix button'); await p.locator('#save', { hasText: 'Update my Sheet' }).waitFor(); await p.click('#save'); await p.getByText('Open the Sheet').waitFor();
+  assert.deepEqual((await sheetRow()).slice(2), ['Yes', '25']);
+  // A correction typed for one item doesn't follow the next
+  await p.click('#more'); await p.click('[aria-label="Remove photo 1"]'); await snap(1); await priced({ item: 'Next one' });
+  assert(!(await p.evaluate(() => calls.at(-2).prompt)).includes('The shopper says it is'));
   // The map: drawn streets, shops only fetched on a tap, filters, list, card and search
   await fresh(); await p.click('#toShops'); assert(await vis('#map') && !await vis('#shops'));
   assert.equal(await p.evaluate(() => (window.mapped || []).length), 0); // opening costs nothing
@@ -500,6 +512,16 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.waitForFunction(x => Math.abs(document.querySelector('.pin[aria-label^="Chợ Mẫu"]').getBoundingClientRect().x - x) < 3, was.x - 60); // moves with the finger
   await p.mouse.up(); await p.waitForTimeout(200);
   assert(Math.abs((await pinAt()).x - (was.x - 60)) < 3); assert(!await vis('#mapCard'));
+  // ...and so does a drag that starts on a pin, under a finger
+  await p.waitForTimeout(200); const from = await pinAt();
+  const finger = (type, x) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: from.y + from.height / 2 }] });
+  await finger('touchStart', from.x + 17); for (let i = 1; i <= 5; i++) { await finger('touchMove', from.x + 17 + 16 * i); await p.waitForTimeout(30); } await finger('touchEnd'); await p.waitForTimeout(200);
+  assert(Math.abs((await pinAt()).x - (from.x + 80)) < 12, `${from.x} ${(await pinAt()).x}`);
+  // A saved shop's name jumps to it; asking again searches. A city in its own script costs nothing.
+  const seen = await p.evaluate(() => mapped.length), find = async v => { await p.fill('#mapFind', v); await p.press('#mapFind', 'Enter'); await p.waitForTimeout(300); };
+  await find('Mẫu'); assert(await vis('#mapCard')); assert.equal(await p.evaluate(() => mapped.length), seen);
+  await find('Mẫu'); assert((await p.evaluate(() => mapped.length)) > seen);
+  const asked = await p.evaluate(() => mapped.length); await find('서울'); assert.equal(await p.evaluate(() => mapped.length), asked); await find('Hanoi');
   await pinch(2); assert(await vis('#map'));
   await p.evaluate(() => { window.mapFail = 'server_not_connected'; }); await p.click('#mapArea'); await p.waitForFunction(() => document.querySelector('#mapSay').textContent.includes('Firecrawl connector'));
   await p.reload(); await ready(); await p.click('#toShops'); await p.waitForSelector('.pin'); // shops loaded before are kept
@@ -518,6 +540,17 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await forget(); await p.evaluate(() => { localStorage.failBackup = 1; }); await p.reload(); await ready(); await setSizes('L'); await p.waitForTimeout(2500);
   assert.equal(await p.evaluate(() => localStorage.backupTab), tab); assert((await p.textContent('#backup')).includes('Not backed up'));
   await p.evaluate(() => { delete localStorage.failBackup; });
+  // A long backup that comes back as a file is read whole
+  const asFile = () => p.addInitScript(() => { const use = window.claude.use; window.claude.use = async n => { const api = await use(n); return n !== 'mcp' ? api : { callTool: async (...a) => { const r = await api.callTool(...a); return a[2].range?.startsWith("'App data'") && a[1] === 'get_values' ? { content: [{ type: 'resource', resource: { text: JSON.stringify(r.payload) } }] } : r; } }; }; });
+  const writeTab = o => p.evaluate(o => { localStorage.backupTab = JSON.stringify(JSON.stringify(o).match(/[\s\S]{1,20000}/g).map(c => ['~' + c])); }, o);
+  const readTab = () => p.evaluate(() => JSON.parse(JSON.parse(localStorage.backupTab).map(r => String(r[0] || '').slice(1)).join('')));
+  const long = { sizes: 'S', trip: { city: 'x'.repeat(1900), key: 'y'.repeat(1900), country: '', cur: 'SGD' }, at: Date.now() };
+  await p.reload(); await ready(); await p.waitForTimeout(800); // lets the page that couldn't read finish writing first
+  await writeTab(long); await forget(); await asFile(); await p.reload(); await ready(); await p.waitForFunction(() => localStorage.sizes === '"S"');
+  // What another device wrote since is kept, and what was changed here goes in beside it
+  await writeTab({ ...long, sizes: 'S', pins: { other: { id: 'other', n: 'From the other phone', la: 1, lo: 1 } }, at: Date.now() });
+  await setSizes('XL'); await p.waitForFunction(() => (localStorage.backupTab || '').includes('XL'));
+  const both = await readTab(); assert.equal(both.sizes, 'XL'); assert(both.pins.other);
   await p.goto('file://' + path.resolve(__dirname, 'friends.html')); await ready(); assert(!await vis('#toFinds')); await p.click('#toShops'); assert(await vis('#shops') && !await vis('#map') && !await vis('#toMap')); await p.click('#shopsBack');
   // The photo hint closes for good; messages that need you still show
   assert((await text('#tip')).includes('Snap the whole thing')); await p.click('#tip .x'); assert(!await vis('#tip'));

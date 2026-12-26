@@ -64,7 +64,7 @@ const today = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-$
 const used = () => { const u = load('used', null); return u?.day === today() ? u : {day:today(), checks:0, searches:0}; };
 const tally = k => { const u = used(); u[k]++; store('used', u); };
 
-const newItem = () => ({photos:[], asks:[], price:'', priceCur:'', adding:0, hint:'', msg:null, ctl:null, res:null, step:0, saved:'', bought:false, paid:'', since:0});
+const newItem = () => ({photos:[], asks:[], price:'', priceCur:'', adding:0, hint:'', msg:null, ctl:null, res:null, step:0, name:'', saved:'', bought:false, paid:'', since:0});
 let it = newItem(), others = [], view = 'camera';
 let stream = null, native = false, maxPhotos = 10, opening = false, facing = 'environment', zoom = 1, wideDevice = null, onWide = false, lit = false, wake = null;
 let trip = load('trip', null), cities = load('cities', {}), home = 'SGD';
@@ -76,11 +76,12 @@ const cur = () => $('cur').value;
 const running = () => [it, ...others].filter(t => t.ctl).length;
 
 /* Photos: shrink in the page to the size Claude reads, which also turns iPhone formats into JPEG and drops location data */
-async function shrink(file) {
-  const url = URL.createObjectURL(file);
+async function shrink(source) {
+  // A camera frame arrives as a canvas: no need to turn it into a JPEG and read it back
+  const url = source instanceof Blob ? URL.createObjectURL(source) : '';
   try {
-    const img = new Image(); img.src = url; await img.decode();
-    const w = img.naturalWidth, t = img.naturalHeight, k = Math.min(1, Math.sqrt(1.2e6 / (w * t)));
+    let img = source; if (url) { img = new Image(); img.src = url; await img.decode(); }
+    const w = img.naturalWidth || img.width, t = img.naturalHeight || img.height, k = Math.min(1, Math.sqrt(1.2e6 / (w * t)));
     const c = h('canvas', {width:Math.round(w * k), height:Math.round(t * k)});
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .9));
@@ -251,7 +252,7 @@ async function shoot() {
   const f = crop(), w = video.videoWidth / f, t = video.videoHeight / f, c = h('canvas', {width:w, height:t});
   c.getContext('2d').drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - t) / 2, w, t, 0, 0, w, t);
   $('flash').className = ''; void $('flash').offsetWidth; $('flash').className = 'on';
-  await addBlob(new Promise(r => c.toBlob(r, 'image/jpeg', .95)));
+  await addBlob(c);
 }
 $('shutter').onclick = $('snap').onclick = shoot;
 // Phones can end the camera, and the keep-awake lock, while you're in another app
@@ -400,6 +401,7 @@ function paintWait() {
   if ($('steps').dataset.s !== String(it.step)) $('steps').replaceChildren(...STEPS.map((s, i) => h('li', {className:i > it.step ? 'soft' : ''}, i < it.step ? icon('check') : h('i', {className:i === it.step ? 'spin' : 'dot'}), s)));
   $('steps').dataset.s = it.step;
   $('next').hidden = running() >= MAX_RUNNING;
+  const found = it.name ? `Looks like: ${it.name}` : ''; if ($('found').textContent !== found) $('found').textContent = found; // unchanged text isn't read out again
   $('waitPics').replaceChildren(...it.photos.slice(0, 5).map((p, i) => h('img', {src:p.url, alt:`Your photo ${i + 1}`})));
   tick();
 }
@@ -474,6 +476,10 @@ function connectorReplies(r) {
   const file = c => c?.resource?.text || (c?.resource?.blob && new TextDecoder().decode(Uint8Array.from(atob(c.resource.blob), x => x.charCodeAt(0))));
   return [r?.payload, ...list(r?.content).map(c => c?.text || file(c))].map(json).filter(x => x && typeof x === 'object');
 }
+// The second search's words: the same early, from a half-written answer, as after it, so it is only paid for once
+const moreQuery = d => `${String(d.query || d.item).slice(0, 100)} used price Carousell Singapore`;
+// A finished value from a half-written answer
+const soFar = (text, key) => { const m = text.match(new RegExp(`"${key}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*"|[\\d.]+(?=\\s*[,}]))`)); try { return m ? JSON.parse(m[1], clean) : ''; } catch { return ''; } };
 // A second search engine, through the owner's Firecrawl connector (2 credits a call). Any failure just leaves Claude's own search.
 const paidFor = new Map(); // each search is paid for once while the page is open
 async function moreResults(query) {
@@ -567,7 +573,7 @@ async function check(t) {
   const skipped = !!openAsk(t), mine = t.ctl = new AbortController(), force = skipped || t.photos.some(p => p.bad);
   t.since = Date.now();
   const old = t.res, live = () => !mine.signal.aborted, at = home;
-  t.msg = null; t.step = 0;
+  t.msg = null; t.step = 0; t.name = '';
   mine.signal.addEventListener('abort', () => { t.res ??= old; if (t.res) t.res.searching = false; });
   let to = 'camera';
   // The old price stays until a new one arrives, but the waiting sheet covers it
@@ -578,8 +584,14 @@ async function check(t) {
     if (!c?.limits.images) { t.msg = NO_CLAUDE; return; }
     const canAsk = !force && t.asks.length < MAX_ASKS;
     tally('checks');
+    let early = false;
     const res = await ask(c.sample, photoPrompt(t, canAsk, at), {images:t.photos.map(p => p.blob), signal:mine.signal, cache:false,
-      onText:({text}) => { const s = /"low_sgd"/.test(text) || /"authenticity"/.test(text) ? 2 : /"checks"/.test(text) ? 1 : 0; if (s > t.step) { t.step = s; sync(); } }});
+      onText:({text}) => {
+        const s = /"low_sgd"/.test(text) || /"authenticity"/.test(text) ? 2 : /"checks"/.test(text) ? 1 : 0, name = String(soFar(text, 'item')).slice(0, 80);
+        if (s > t.step || name !== t.name) { t.step = Math.max(s, t.step); t.name = name; sync(); }
+        // The second search starts as soon as the price is written, not after the whole answer
+        if (!early && c.limits.webSearch && amount(soFar(text, 'high_sgd')) >= DEAR) { early = true; moreResults(moreQuery({query:soFar(text, 'query'), item:name})); }
+      }});
     if (!live()) return;
     const d = readJSON(res.text);
     const wants = canAsk && d.ask?.photo ? {photo:String(d.ask.photo).slice(0, 80), why:String(d.ask.why || '').slice(0, 160)} : null;
@@ -626,7 +638,7 @@ async function search(t, sample, signal) {
   const res = t.res, d = res.d;
   try {
     tally('searches');
-    const extra = await moreResults(`${String(d.query || d.item).slice(0, 100)} used price Carousell Singapore`);
+    const extra = await moreResults(moreQuery(d));
     if (signal.aborted) return;
     const found = await ask(sample, pricePrompt(d) + alsoFound(extra), {webSearch:true, signal, cache:false});
     if (signal.aborted) return;

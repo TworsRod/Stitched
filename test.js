@@ -18,7 +18,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
     const f = async (prompt, o) => {
       calls.push({ prompt, n: o.images?.length || 0, web: !!o.webSearch, tier: o.modelTier, w: o.images?.[0].size });
       const r = window.replies.shift() || { hang: true }; if (r.code) throw r;
-      if (r.hang) return new Promise((y, j) => { r.go = window.release = v => y(v); o.signal.addEventListener('abort', () => j({ code: 'cancelled' })); });
+      if (r.hang) return new Promise((y, j) => { window.stream = o.onText; r.go = window.release = v => y(v); o.signal.addEventListener('abort', () => j({ code: 'cancelled' })); });
       o.onText?.({ text: r.text }); return r;
     };
     f.limits = async () => ({ images: { maxCount: 10 }, webSearch: true });
@@ -414,6 +414,17 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.setViewportSize({ width: 844, height: 390 }); assert(!await vis('#brand')); await p.setViewportSize({ width: 390, height: 844 });
   // A slow web font doesn't hold up the camera
   await p.route('https://fonts.googleapis.com/**', () => {}); await p.goto(page, { waitUntil: 'domcontentloaded' }); await ready(); await p.unroute('https://fonts.googleapis.com/**');
+
+  // While the answer is still being written: the item's name shows, and the second search starts at the price, paid for once
+  await p.goto(page); await ready(); await snap(1); await reply({ hang: true }, { text: '{"low_sgd":70,"high_sgd":90,"listings":[]}' }); await p.click('#go'); await p.waitForFunction(() => window.stream);
+  const half = '{"item":"Levi\'s \\"501\\" jeans","sure":"high","query":"levis 501","low_sgd":70,"high_sgd":9';
+  await p.evaluate(text => stream({ text }), half);
+  assert.equal(await text('#found'), 'Looks like: Levi\'s "501" jeans'); assert.equal(await p.evaluate(() => window.fired?.length || 0), 0); // the price isn't finished
+  await p.evaluate(text => stream({ text }), half + '0,');
+  await p.waitForFunction(() => window.fired?.length === 1);
+  await p.evaluate(text => release({ text }), half + '0,"authenticity":"cannot_tell"}');
+  await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert.deepEqual(await p.evaluate(() => fired), ['levis 501 used price Carousell Singapore']);
 
   // The friends' copy prices things, offers no saving and never touches a Sheet
   require('child_process').execSync('python3 build.py friends', { cwd: __dirname });

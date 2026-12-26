@@ -439,7 +439,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await fresh(); await p.click('#toShops'); assert(await vis('#map') && !await vis('#shops'));
   assert.equal(await p.evaluate(() => (window.mapped || []).length), 0); // opening costs nothing
   await p.fill('#mapFind', 'Singapore'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©'));
-  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang'], ['Ipoh', 'ipoh'], ['malacca', 'melaka']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert(await p.evaluate(k => !!document.getElementById('streets-' + k), key)); }
+  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang'], ['Ipoh', 'ipoh'], ['malacca', 'melaka']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.includes('Overture')); assert(await p.evaluate(k => !document.getElementById('streets-' + k), key)); } // pictures only, no drawn streets
   // Singapore, Malaysia and around get ready-made pictures: every one asked for loads, nothing is drawn under them,
   // and the zoom level is the nearest one that fills the screen
   for (const [lat, lon, s, level] of [[1.2995, 103.855, 100000, 100000], [1.35, 103.8, 40000, 48000], [3.147, 101.708, 16000, 16000], [2.195, 102.249, 7000, 7000],
@@ -450,6 +450,10 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
     assert((await p.getAttribute('#mapDetail img >> nth=-1', 'src')).endsWith('?' + level), `${lat},${lon},${s}`);
     assert((await text('#mapNote')).includes('Overture'));
   }
+  // A picture that fails is dropped on its own and asked for again, without losing the rest
+  const pics = await p.locator('#mapDetail img').count();
+  await p.evaluate(() => document.querySelector('#mapDetail img').onerror()); assert.equal(await p.locator('#mapDetail img').count(), pics - 1);
+  await p.click('#mapIn'); await p.click('#mapOut'); await p.waitForFunction(n => document.querySelectorAll('#mapDetail img').length >= n, pics);
   await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
   await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
   const place = (id, name, lat, lon, d) => ({ feature_id: id, name, latitude: lat, longitude: lon, address: 'Sample street, Hà Nội', rating: 4.9, review_count: 500, categories: ['Used clothing store'], business_status: 'operational', ...d });

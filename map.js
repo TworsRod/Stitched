@@ -1,7 +1,7 @@
 
 /* The shop map. Streets are our own drawing of maps/<city>.js, built into the page (it can't load map tiles), shops come from
    Google Maps through the owner's Firecrawl connector, 10 credits for each tap that searches. */
-// name: [centre lat, centre lon, box of the drawn streets (south, west, north, east), other spellings]
+// name: [centre lat, centre lon, box of the city (where streets are drawn, for the cities with a maps/ file) (south, west, north, east), other spellings]
 const PLACES = {__proto__:null,
   hanoi:['Hanoi', 21.031, 105.845, [20.96, 105.76, 21.09, 105.90], ['ha noi']],
   hcmc:['Ho Chi Minh City', 10.779, 106.694, [10.72, 106.62, 10.85, 106.74], ['ho chi minh', 'saigon', 'sai gon', 'hcmc']],
@@ -140,7 +140,7 @@ const drop = layer => { for (const c of layer.tiles.values()) if (c) c.width = 0
 const TILES = %%TILES%%;
 const DETAIL = {px:1024, levels:[500, 2000, 7000, 16000, 48000, 100000]}; // as in detail/areas.json
 const detailLayers = new Map();
-let detailLevel = 0, detailUp = false, detailBroken = false;
+let detailLevel = 0, detailUp = false;
 const tileAt = (s, x, y) => TILES[`${s}-${Math.floor(x * s / DETAIL.px)}-${Math.floor(-y * s / DETAIL.px)}`];
 const inDetail = (la, lo) => !!tileAt(16000, lo, la);
 // The zoom level to show: the nearest one whose pictures fill the screen, else a coarser one that does
@@ -158,7 +158,7 @@ function levelFor(w, ht) {
 function detail(w, ht, pinching) {
   const str = stretch();
   // mid-pinch the pictures already up are only stretched
-  detailLevel = detailBroken || cam.s < 250 ? 0 : pinching && detailLevel ? detailLevel : levelFor(w, ht);
+  detailLevel = pinching && detailLevel ? detailLevel : levelFor(w, ht);
   if (!detailLevel) { for (const l of detailLayers.values()) l.el.remove(); detailLayers.clear(); return detailUp = false; }
   const P = DETAIL.px, s = detailLevel;
   let layer = detailLayers.get(s);
@@ -176,7 +176,7 @@ function detail(w, ht, pinching) {
     wanted.add(at);
     let img = layer.imgs.get(at);
     if (!img) {
-      img = h('img', {alt:'', decoding:'async', onload:drawSoon, onerror:() => { detailBroken = true; drawSoon(); }, src:`/_blob/${id}`}); // no pictures: the drawn streets do
+      img = h('img', {alt:'', decoding:'async', onload:drawSoon, onerror:() => { img.remove(); layer.imgs.delete(at); }, src:`/_blob/${id}`}); // a failed one is asked for again when the map next moves
       img.style.left = `${(i - layer.i0) * P}px`; img.style.top = `${(j - layer.j0) * P}px`; layer.el.append(img); layer.imgs.set(at, img);
     }
     if (i >= a && i <= b && j >= c && j <= d && !img.naturalWidth) ready = false;
@@ -222,7 +222,7 @@ function frame() {
     if (!missing.some(t => t.shown) && !pinching) for (const [old, l] of layers) if (l !== layer) { drop(l); layers.delete(old); }
     if (missing.length && !pinching) drawSoon();
   }
-  $('mapNote').textContent = detailLevel || Object.values(PLACES).some(([, , , [so, we, no, ea]]) => Math.abs(cam.lat - (so + no) / 2) < (no - so) / 2 + ht / 2 / cam.s && Math.abs(cam.lon - (we + ea) / 2) < (ea - we) / 2 + w / 2 / cam.s / stretch()) ? `Streets © OpenStreetMap${detailLevel ? ', Overture Maps' : ''}` : 'No street drawing here yet. Shops still show.';
+  $('mapNote').textContent = detailLevel || Object.entries(PLACES).some(([key, [, , , [so, we, no, ea]]]) => $('streets-' + key) && Math.abs(cam.lat - (so + no) / 2) < (no - so) / 2 + ht / 2 / cam.s && Math.abs(cam.lon - (we + ea) / 2) < (ea - we) / 2 + w / 2 / cam.s / stretch()) ? `Streets © OpenStreetMap${detailLevel ? ', Overture Maps' : ''}` : 'No street drawing here yet. Shops still show.';
   placePins(inReach(w, ht, 30));
   placeNames(w, ht);
   $('mapNames').hidden = pinching; // names picked for another zoom would pile up mid-pinch

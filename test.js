@@ -16,6 +16,8 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.addInitScript(() => {
     window.calls = []; window.replies = []; window.rows = [];
     const f = async (prompt, o) => {
+      // The unasked closer look is kept apart from the calls each step counts; it answers only when a test gives it something
+      if (prompt.startsWith('Judge whether') && !o.modelTier) { (window.looks ||= []).push({ prompt, n: o.images.length, web: !!o.webSearch }); return window.closeReplies?.shift() || { text: '{}' }; }
       calls.push({ prompt, n: o.images?.length || 0, web: !!o.webSearch, tier: o.modelTier, w: o.images?.[0].size });
       const r = window.replies.shift() || { hang: true }; if (r.code) throw r;
       if (r.hang) return new Promise((y, j) => { window.stream = o.onText; r.go = window.release = v => y(v); o.signal.addEventListener('abort', () => j({ code: 'cancelled' })); });
@@ -334,7 +336,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await reply(look({ ...cheap, item: 'Renamed tee' })); await p.fill('#hint', 'tee'); await p.click('#fix button'); await p.locator('#save', { hasText: 'Update my Sheet' }).waitFor();
   const saved = await p.evaluate(() => tabs().Finds.length); await p.click('#save'); await p.getByText('Open the Sheet').waitFor();
   assert.deepEqual(await p.evaluate(() => [tabs().Finds.length, tabs().Finds.at(-1)[1]]), [saved, 'Renamed tee']); await p.click('#close');
-  await p.click('#toFinds'); await p.getByText('Saved finds').waitFor(); t = await text('#finds'); assert(t.includes('1 saved, none bought') && t.includes('Recently priced') && t.includes('Today in this app: 3 photo checks and 1 search'), t);
+  await p.click('#toFinds'); await p.getByText('Saved finds').waitFor(); t = await text('#finds'); assert(t.includes('1 saved, none bought') && t.includes('Recently priced') && t.includes('Today in this app: 4 photo checks and 1 search'), t);
   await p.click('#findsOut summary'); await p.fill('#findsOut .in', '200'); await p.click('text=I bought it >> visible=true'); await p.getByText('Bought 1 of 1 saved').waitFor(); assert((await text('#finds')).includes('Spent S$9.98')); assert((await text('#totals')).includes('S$9.98')); await shot('18-finds');
   await p.click('#findsBack');
   // Swiping down puts a sheet away; a short drag, or a drag on a scrolled list, doesn't
@@ -571,5 +573,14 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   assert.equal(await p.evaluate(() => rows.length), 0); assert.equal(await p.evaluate(() => window.fired?.length || 0), 0);
 
   assert.deepEqual(errs, []);
+  // A faked-often brand gets an unasked closer look, with close-ups cut from the full-size photo
+  await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); await p.reload(); await ready();
+  const big = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 2400; c.height = 1800; const x = c.getContext('2d'); x.fillStyle = '#777'; x.fillRect(0, 0, 2400, 1800); x.fillStyle = '#fff'; x.fillRect(240, 180, 300, 200); return c.toDataURL('image/png').split(',')[1]; });
+  await p.setInputFiles('#gallery', [{ name: 'big.png', mimeType: 'image/png', buffer: Buffer.from(big, 'base64') }]); await nPics(1);
+  await p.evaluate(() => { window.closeReplies = [{ text: '{"labels_seen":true,"authenticity":"likely_fake","checks":[{"what":"Mallet","result":"wrong","note":"Thick and bent"}],"summary":"Bent mallet"}' }]; });
+  await reply(look({ brand: 'Ralph Lauren', labels_seen: true, by_hand: 'Turn the pony inside out', boxes: [{ photo: 1, x: .1, y: .1, w: .12, h: .1 }, { photo: 9, x: 0, y: 0, w: 1, h: 1 }] }), market({}));
+  await p.click('#go'); await p.getByText('Closer look: Bent mallet').waitFor(); assert.equal(await text('#verdict'), 'Looks fake');
+  const l = await p.evaluate(() => looks.at(-1)); assert.equal(l.n, 2); assert(l.prompt.includes('enlargements') && l.prompt.includes('<brand_sheet>') && l.web);
+  assert((await text('#result')).includes('Turn the pony inside out'));
   console.log('all checks passed'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

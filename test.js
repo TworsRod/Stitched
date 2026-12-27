@@ -428,6 +428,18 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert.deepEqual(await p.evaluate(() => fired), ['levis 501 used price Carousell Singapore']);
 
+  // The closer look and listing search start as soon as "boxes" is written, and aren't asked for twice
+  await p.click('#again'); await snap(1); await p.evaluate(() => { window.stream = null; window.looks = []; });
+  const whole = JSON.stringify({ item: 'Ralph Lauren polo', brand: 'Ralph Lauren', query: 'rl polo', checks: [], authenticity: 'no_warning_signs', low_sgd: 40, high_sgd: 50, market: 'SG', boxes: [], story: 'x' });
+  await reply({ hang: true }, { text: '{"low_sgd":40,"high_sgd":50,"listings":[]}' }); const n1 = await p.evaluate(() => calls.length); await p.click('#go'); await p.waitForFunction(() => window.stream);
+  await p.evaluate(text => stream({ text }), whole.slice(0, whole.indexOf(',"boxes"')));
+  assert.equal(await text('#found'), 'Looks like: Ralph Lauren polo\nRough price: S$40 to S$50 if real');
+  assert.equal(await p.evaluate(() => looks.length), 0);
+  await p.evaluate(text => stream({ text }), whole.slice(0, whole.indexOf(',"story"')));
+  await p.waitForFunction(n => looks.length === 1 && calls.length === n + 2, n1);
+  await p.evaluate(text => release({ text }), whole); await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert.deepEqual([await p.evaluate(() => looks.length), await p.evaluate(() => calls.length)], [1, n1 + 2]);
+
   // The friends' copy prices things, offers no saving and never touches a Sheet
   require('child_process').execSync('python3 build.py friends', { cwd: __dirname });
   await p.setViewportSize({ width: 390, height: 844 }); await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });

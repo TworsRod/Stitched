@@ -341,7 +341,8 @@ function fit(found) {
   if (!found.length) return;
   const las = found.map(p => p.la).sort((a, b) => a - b), los = found.map(p => p.lo).sort((a, b) => a - b), mid = a => a[a.length >> 1];
   const span = a => Math.max(.02, a[Math.floor((a.length - 1) * .85)] - a[Math.floor((a.length - 1) * .15)]);
-  moveCam(mid(las), mid(los), Math.min($('mapView').clientHeight / span(las), $('mapView').clientWidth / span(los)) * .7);
+  // the map is the whole app, and unlike the map itself the app has a size when you've left while the search ran
+  moveCam(mid(las), mid(los), Math.min($('app').clientHeight / span(las), $('app').clientWidth / span(los)) * .7);
 }
 // A city we know, then a shop already loaded, then a search
 let lastFind = '';

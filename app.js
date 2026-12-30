@@ -833,7 +833,8 @@ const AUTH = {__proto__:null, cannot_tell:["Not enough to judge if it's real. Cl
 const MARK = {__proto__:null, ok:['check', ''], doubt:['alert', 'warn'], wrong:['x', 'bad'], not_seen:['minus', 'soft']};
 // Claude sometimes writes "Likely fake" or "Wrong". Read it as meant, or a warning would vanish.
 const word = x => String(x || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-const auth = x => { const k = word(x); return k === 'cannot_tell' || k in AUTH ? k : ''; };
+// 'unsure' is the app's own heading for d.unsure, not an answer Claude can give
+const auth = x => { const k = word(x); return k !== 'unsure' && k in AUTH ? k : ''; };
 const GRADES = ['Pristine', 'Good', 'Fair', 'Distressed', 'Thrashed'];
 const RARITY = {__proto__:null, common:'Common', uncommon:'Uncommon', rare:'Rare', very_rare:'Very rare'};
 const gradeOf = d => GRADES.findIndex(g => word(g) === word(d.grade));

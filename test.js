@@ -27,7 +27,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
     const tabs = () => JSON.parse(sessionStorage.tabs || '{"Finds":[["Date"]],"Recent":[["When"]]}');
     window.tabs = tabs;
     const mcp = { callTool: async (...a) => {
-      if (a[0] === 'Firecrawl' && a[1] === 'firecrawl_scrape') { (window.mapped ||= []).push(...[].concat(a[2].alexandria).map(c => c.options)); if (window.mapFail) throw { code: window.mapFail }; return { payload: { data: { alexandria: [].concat(a[2].alexandria).map(() => ({ data: window.places || { results: [] } })) } } }; }
+      if (a[0] === 'Firecrawl' && a[1] === 'firecrawl_scrape') { (window.mapped ||= []).push(...[].concat(a[2].alexandria).map(c => c.options)); if (window.mapHold) await new Promise(r => { window.mapGo = r; }); if (window.mapFail) throw { code: window.mapFail }; return { payload: { data: { alexandria: [].concat(a[2].alexandria).map(() => ({ data: window.places || { results: [] } })) } } }; }
       if (a[0] === 'Firecrawl') { (window.fired ||= []).push(a[2].query); if (window.fireFail) throw { code: 'tool_error' }; return { payload: { data: { web: window.fire || [] } } }; }
       rows.push(a); if (window.sheetFail) throw { code: window.sheetFail };
       const [, tool, { range, values }] = a;
@@ -540,6 +540,11 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await find('Mẫu'); assert((await p.evaluate(() => mapped.length)) > seen);
   const asked = await p.evaluate(() => mapped.length); await find('서울'); assert.equal(await p.evaluate(() => mapped.length), asked); await find('Hanoi');
   await pinch(2); assert(await vis('#map'));
+  // Leaving the map while a search runs doesn't leave it zoomed out to the whole continent
+  await p.evaluate(() => { window.mapHold = true; }); await find('some street'); await p.click('#mapBack'); await p.waitForTimeout(400);
+  await p.evaluate(() => { window.mapHold = false; mapGo(); }); await p.waitForTimeout(200);
+  assert((await p.evaluate(() => JSON.parse(localStorage.mapView).s)) > 1000);
+  await p.click('#toShops'); await find('Hanoi');
   await p.evaluate(() => { window.mapFail = 'server_not_connected'; }); await p.click('#mapArea'); await p.waitForFunction(() => document.querySelector('#mapSay').textContent.includes('Firecrawl connector'));
   await p.reload(); await ready(); await p.click('#toShops'); await p.waitForSelector('.pin'); // shops loaded before are kept
   // The camera is off behind the map and back on leaving, without asking for it again
@@ -625,5 +630,13 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
     await p.click('#close').catch(() => {}); if (await vis('#result')) await p.click('#again'); await snap(1); await reply(r, market({})); await p.click('#go'); await p.locator('#result').waitFor();
     assert.equal(await text('#item'), 'Plain wool scarf'); await p.locator('#searching').waitFor({ state: 'hidden' });
   }
+  // On its side the map's card stays clear of the buttons above it, and an answer of "unsure" isn't taken as the app's own heading
+  await p.goto(page); await ready(); await snap(1); await reply(look({ authenticity: 'unsure' }), market({})); await p.click('#go'); await p.locator('#result').waitFor();
+  assert(!(await text('#result')).includes('Unsure, check by hand'));
+  await p.setViewportSize({ width: 844, height: 390 }); await p.click('#close');
+  await p.evaluate(() => { localStorage.pins = JSON.stringify({ a: { id: 'a', n: 'A shop', a: 'A road', la: 1.305, lo: 103.85, r: 4, rc: 9, k: 'thrift', cats: 'Store', about: 'Racks of clothes.', tel: '+6591234567', h: Array(7).fill('10 AM–9 PM'), tz: 'Asia/Singapore' } }); localStorage.mapView = JSON.stringify({ lat: 1.305, lon: 103.85, s: 20000 }); });
+  await p.reload(); await ready(); await p.click('#toShops'); await p.click('.pin');
+  const edge = (s, side) => p.evaluate(([s, side]) => document.querySelector(s).getBoundingClientRect()[side], [s, side]);
+  assert((await edge('#mapCard', 'top')) >= (await edge('#mapArea', 'bottom'))); await shot('land-card');
   console.log('all checks passed'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

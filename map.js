@@ -14,7 +14,9 @@ const PLACES = {__proto__:null,
   singapore:['Singapore', 1.305, 103.850, [1.23, 103.60, 1.47, 104.04], ['sg']],
   tokyo:['Tokyo', 35.678, 139.735, [35.63, 139.68, 35.73, 139.79], ['東京']],
   osaka:['Osaka', 34.680, 135.500, [34.63, 135.45, 34.73, 135.55], ['大阪']],
-  seoul:['Seoul', 37.550, 126.980, [37.49, 126.89, 37.60, 127.07], ['서울']]};
+  seoul:['Seoul', 37.550, 126.980, [37.49, 126.89, 37.60, 127.07], ['서울']],
+  genting:['Genting Highlands', 3.420, 101.790, [3.36, 101.74, 3.45, 101.81], ['genting']],
+  shahalam:['Shah Alam', 3.035, 101.520, [2.98, 101.48, 3.08, 101.55], []]};
 const KINDS = {__proto__:null, market:['Markets', '#c62f22'], night:['Night markets', '#a85a00'], thrift:['Thrift', '#2e9e5b'], vintage:['Vintage', '#8e4bb8'], other:['Other', '#2459c9']};
 const kindOfPlace = (name, cats) => /night market|pasar malam|chợ đêm|ตลาดนัดกลางคืน|夜市|야시장/i.test(`${name} ${cats}`) ? 'night' : /market|chợ|bazaar|bazar|pasar|car boot|swap meet|brocante|flohmarkt|mercad|mercatino|ตลาด|市場|市场|夜市|蚤の市|시장/i.test(`${name} ${cats}`) ? 'market' : /vintage|古着|빈티지/i.test(`${name} ${cats}`) ? 'vintage' : /used|thrift|second.?hand|consignment|charity|bundle/i.test(`${name} ${cats}`) ? 'thrift' : 'other';
 const hot = p => p.r >= 4.8 && p.rc >= 200;
@@ -224,6 +226,7 @@ function frame() {
   }
   $('mapNote').textContent = detailLevel || Object.entries(PLACES).some(([key, [, , , [so, we, no, ea]]]) => $('streets-' + key) && Math.abs(cam.lat - (so + no) / 2) < (no - so) / 2 + ht / 2 / cam.s && Math.abs(cam.lon - (we + ea) / 2) < (ea - we) / 2 + w / 2 / cam.s / stretch()) ? `Streets © OpenStreetMap${detailLevel ? ', Overture Maps' : ''}` : 'No street drawing here yet. Shops still show.';
   placePins(inReach(w, ht, 30));
+  placeMe(w, ht);
   placeNames(w, ht);
   $('mapNames').hidden = pinching; // names picked for another zoom would pile up mid-pinch
   // Which names fit is worked out again once the map rests
@@ -359,6 +362,27 @@ function findOnMap(typed) {
   else return searchMap(wanted().map(q => ({query:`${q} in ${typed}`})), fit);
   paintMap();
 }
+/* Where you are: a blue dot with a ring as wide as the phone says it may be out. Watched only while the map is up. */
+let me = null, meWatch = null;
+function stopLocate() { if (meWatch !== null) navigator.geolocation.clearWatch(meWatch); meWatch = null; me = null; }
+function placeMe(w, ht) {
+  const el = $('mapMe'); el.hidden = !me; if (!me) return;
+  const [x, y] = toXY(me.la, me.lo, w, ht), across = `${2 * me.acc / 111200 * cam.s}px`;
+  el.style.transform = `translate(${x}px, ${y}px)`; el.firstChild.style.width = el.firstChild.style.height = across;
+}
+const goToMe = () => moveCam(me.la, me.lo, Math.max(cam.s, 16000));
+function locate() {
+  if (me) { goToMe(); return paintMap(); }
+  if (meWatch !== null) return;
+  const no = why => { stopLocate(); mapSay = why; paintMap(); }, denied = "This page isn't allowed your location here. Google Maps can still show it.";
+  if (!navigator.geolocation) return no(denied);
+  mapSay = 'Finding you…'; paintMap();
+  meWatch = navigator.geolocation.watchPosition(({coords}) => {
+    const first = !me; me = {la:coords.latitude, lo:coords.longitude, acc:coords.accuracy};
+    if (first) { mapSay = ''; goToMe(); paintMap(); } else drawSoon();
+  }, e => { if (e.code === 1) no(denied); else if (!me) no("Couldn't find you. Try again near a window or outside."); }, {enableHighAccuracy:true, timeout:20000, maximumAge:5000});
+}
+$('mapLocate').onclick = locate;
 function openMap() { mapUp = true; startCam(); sheetUp = false; mapSay = ''; named = ''; paintMap(); }
 
 /* Drag, pinch, wheel and arrow keys */

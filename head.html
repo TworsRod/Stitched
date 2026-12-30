@@ -143,6 +143,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
 #mapTop{z-index:2;position:absolute;inset:calc(var(--top) + 12px) 12px auto;display:grid;justify-items:center;gap:10px;pointer-events:none}#mapTop>*{pointer-events:auto}
 .mapRow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}#mapTop>.mapRow:first-child{width:100%;flex-wrap:nowrap}
 #mapForm{flex:1}#mapFind{width:100%;height:48px;border:0;border-radius:14px;padding:0 14px;background:#fffffff2;box-shadow:0 2px 8px #11141826}
+#mapMe{position:absolute;left:0;top:0;pointer-events:none}#mapMe i,#mapMe::after{position:absolute;border-radius:50%;transform:translate(-50%,-50%)}#mapMe i{background:#1a73e822;border:1px solid #1a73e855}#mapMe::after{content:"";width:14px;height:14px;background:#1a73e8;border:3px solid #fff;box-shadow:0 1px 4px #11141866}
 .mapBtn{flex:none;width:48px;height:48px;border:0;border-radius:14px;background:#fff;box-shadow:0 2px 8px #11141826;display:grid;place-items:center}
 #mapArea{background:var(--ink);box-shadow:0 2px 8px #11141840}
 .chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:0;border-radius:22px;background:#fff;box-shadow:0 2px 8px #11141826}.chip[aria-pressed=false]{opacity:.5;text-decoration:line-through}
@@ -177,6 +178,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
 <symbol id="i-flip" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
 <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
 <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+<symbol id="i-locate" viewBox="0 0 24 24"><path d="M2 12h3M19 12h3M12 2v3M12 19v3"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
 </svg>
 <div id="app">
@@ -272,7 +274,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
 
   <section class="sheet" id="map" role="dialog" aria-labelledby="mapT" hidden>
     <h1 class="sr" id="mapT" tabindex="-1">Shop map</h1>
-    <div class="body" id="mapView" tabindex="0" role="application" aria-label="Map of shops. Drag to move, pinch to zoom, or use the arrow keys."><div id="mapTiles" aria-hidden="true"></div><div id="mapDetail" aria-hidden="true"></div><div id="mapNames" aria-hidden="true"></div><div id="mapPins"></div></div>
+    <div class="body" id="mapView" tabindex="0" role="application" aria-label="Map of shops. Drag to move, pinch to zoom, or use the arrow keys."><div id="mapTiles" aria-hidden="true"></div><div id="mapDetail" aria-hidden="true"></div><div id="mapNames" aria-hidden="true"></div><div id="mapMe" aria-hidden="true" hidden><i></i></div><div id="mapPins"></div></div>
     <div id="mapTop">
       <div class="mapRow"><button type="button" class="mapBtn" id="mapBack" aria-label="Back to camera"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
         <form id="mapForm"><input id="mapFind" autocomplete="off" maxlength="80" enterkeyhint="search" placeholder="Search stores or cities" aria-label="Search stores or cities"></form>
@@ -282,7 +284,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
       <p id="mapSay" role="status" hidden></p>
     </div>
     <div id="mapDock">
-      <div id="mapSide"><button type="button" class="mapBtn" id="mapIn" aria-label="Zoom in"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button><button type="button" class="mapBtn" id="mapOut" aria-label="Zoom out"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button></div>
+      <div id="mapSide"><button type="button" class="mapBtn" id="mapLocate" aria-label="Show where I am"><svg class="i" aria-hidden="true"><use href="#i-locate"/></svg></button><button type="button" class="mapBtn" id="mapIn" aria-label="Zoom in"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button><button type="button" class="mapBtn" id="mapOut" aria-label="Zoom out"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button></div>
       <p id="mapNote"></p>
       <div id="mapCard" hidden></div>
       <div id="mapSheet">

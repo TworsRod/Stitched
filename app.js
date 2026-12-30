@@ -906,12 +906,21 @@ async function share(t) {
   } catch { res.card = ''; res.cardErr = true; }
   if (t === it && t.res === res && view === 'result') { paintResult(); $('card')?.scrollIntoView({block:'nearest'}); }
 }
+// Brands whose label code the maker itself answers for. A copied code can pass, so it never counts as proof.
+const MAKER = [[/ralph lauren/i, 'Scan the QR tab under the size tab (late 2019 on). It should end on a Ralph Lauren site, sometimes after a short j.tn.gg link.'],
+  [/moncler/i, 'Scan the QR code on the label. It should open a moncler.com page. Older pieces have none.'],
+  [/stone island/i, 'Check the code on the Certilogo label (2014 on).', 'https://www.stoneisland.com/authenticity', 'Stone Island’s own check']];
+function makerCheck(d) {
+  const m = d.authenticity !== 'unbranded' && MAKER.find(([brand]) => brand.test(d.brand || d.item));
+  return m && h('p', {id:'maker', className:'small', style:'margin-top:12px'}, `Ask the maker: ${m[1]} A pass doesn’t prove it’s real. `, m[2] ? link(m[2], m[3]) : '');
+}
 function fakeCheck(t) {
   const {d, second} = t.res, [title, tone] = (d.unsure && AUTH.unsure) || (!(d.authenticity === 'cannot_tell' && d.labels_seen === true) && AUTH[d.authenticity]) || ["Can't tell if it's real from these photos."];
   const checks = list(d.checks).filter(c => c?.what).map(c => ({...c, result:word(c.result)})).slice(0, 7).sort((a, b) => ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(a.result) - ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(b.result));
   const ask = t.photos.length && !t.res.deep && !t.res.checking && d.authenticity !== 'unbranded';
   return [h('h2', {id:'checkHead', textContent:title, className:tone || ''}), second && h('p', {className:'soft small', textContent:second}),
     h('ul', {className:'list'}, ...checks.map(c => { const [i, k] = MARK[c.result] || MARK.not_seen; return h('li', {className:k}, icon(i), h('span', {}, h('span', {className:'sr', textContent:({__proto__:null, ok:'Passed. ', doubt:'Doubtful. ', wrong:'Failed. '})[c.result] || 'Not checked. '}), `${c.what}: ${c.note || (c.result === 'ok' ? 'looks right' : c.result === 'not_seen' ? 'not photographed' : 'look closer')}`)); })),
+    makerCheck(d),
     ask && h('button', {type:'button', id:'second', className:'btn mini', style:'margin-top:12px', onclick:() => secondLook(t)}, 'Get a second opinion'),
     ask && h('p', {className:'soft small', style:'margin-top:4px', textContent:t.lookMsg || 'Asks the strongest Claude to look again. Uses more of your plan.'})];
 }

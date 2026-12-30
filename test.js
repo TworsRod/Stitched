@@ -173,6 +173,9 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   // A knife gets the import warning and no sizes box; clothes get neither
   await reply(look({ kind: 'Knife', labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.locator('#heads').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert((await text('#heads')).includes('police approval')); assert(!await vis('#sizes')); assert((await lastCall()).prompt.includes('"kind":"knife"')); await shot('8b-knife');
+  // Only brands whose maker can answer for a code are pointed to it
+  await reply(look({ brand: 'Stone Island', item: 'Stone Island sweatshirt' }), market({})); await p.click('#more'); await p.click('#go'); await p.locator('#maker a[href="https://www.stoneisland.com/authenticity"]').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  await reply(look({ brand: 'Nike', item: 'Nike tee' }), market({})); await p.click('#more'); await p.click('#go'); await p.getByRole('heading', { name: /real|off|wrong/ }).waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' }); assert.equal(await p.locator('#maker').count(), 0);
   // With the label and care tag seen, a clean result still says so
   await reply(look({ labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.getByText("That doesn't mean it's genuine").waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert.equal(await p.locator('#heads').count(), 0); assert(await p.locator('#yours').evaluate(e => !e.hidden));

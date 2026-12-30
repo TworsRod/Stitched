@@ -166,7 +166,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.getByText('Your call').waitFor(); await shot('8-doubts');
   t = await text('#result'); assert.equal(await text('#verdict'), 'Good price, if real'); assert(t.indexOf('Mallet') < t.indexOf('Horse logo') && t.indexOf('Pay up to') < t.indexOf('Mallet')); assert(t.includes('S$40 to S$65') && !t.includes('S$60 to S$90') && t.includes("didn't change it"));
   await reply({ text: '{"authenticity":"likely_fake","checks":[{"what":"Horse logo","result":"wrong","note":"Legs are merged"}],"summary":"Merged legs and a thick mallet"}' });
-  await p.click('text=Get a second opinion'); await p.getByText('Merged legs and a thick mallet').waitFor(); assert.equal((await lastCall()).tier, 'complex'); assert.equal(await text('#verdict'), 'Looks fake');
+  await p.click('text=Get a second opinion'); await p.getByText('Merged legs and a thick mallet').waitFor(); assert.equal((await lastCall()).tier, 'complex'); assert.equal(await text('#verdict'), 'Good price, if real'); assert((await text('#result')).includes('Some details look off') && (await text('#result')).includes('Check by hand: Horse logo'));
   // Odd values from Claude don't break the page, and a haggle line can't carry its own price
   await reply(look({ authenticity: 'constructor', checks: [{ what: 'Odd', result: 'constructor', note: { toString: 1 } }], era: { toString: 1 }, query: '\ud800', haggle: { ...good.haggle, means: 'Pay {amount} and 500 more' } }), market({}));
   await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); await p.getByText('Not enough to judge').waitFor(); assert.equal(await p.locator('.offer').count(), 0);
@@ -174,11 +174,11 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await reply(look({ kind: 'Knife', labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.locator('#heads').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert((await text('#heads')).includes('police approval')); assert(!await vis('#sizes')); assert((await lastCall()).prompt.includes('"kind":"knife"')); await shot('8b-knife');
   // With the label and care tag seen, a clean result still says so
-  await reply(look({ labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.getByText('No warning signs seen').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  await reply(look({ labels_seen: true }), market({})); await p.click('#more'); await p.click('#go'); await p.getByText("That doesn't mean it's genuine").waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert.equal(await p.locator('#heads').count(), 0); assert(await p.locator('#yours').evaluate(e => !e.hidden));
   // A passed fake can still be cheap, so a second opinion is offered at any price, and a failed part is a warning even if the summary says otherwise
   await reply({ text: '{"labels_seen":true,"authenticity":"no_warning_signs","checks":[{"what":"Horse logo","result":"Wrong","note":"Legs are merged"}],"summary":"Merged legs"}' });
-  await p.click('#second'); await p.getByText('Your call').waitFor();
+  await p.click('#second'); await p.getByRole('heading', { name: 'Unsure, check by hand' }).waitFor(); assert((await text('#tCheck')).includes('Unsure') && !(await text('#result')).includes('Some details look off'));
   await reply(look({ labels_seen: true, checks: [...good.checks, { what: 'Mallet', result: 'doubt', note: 'Lumpy head' }] }), market({})); await p.click('#more'); await p.click('#go'); await p.getByText('Mallet: Lumpy head').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert((await text('#checkHead')).includes('Your call')); assert((await text('#tiles')).includes('Some doubts'));
 

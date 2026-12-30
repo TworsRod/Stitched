@@ -799,7 +799,7 @@ function verdict(t) { // [headline, tone, lines]
   const local = c === 'SGD' ? '' : ` (${range(d.low_sgd * RATES[c], d.high_sgd * RATES[c], n => money(Number(n.toPrecision(3)), c))})`;
   const doubt = d.authenticity === 'some_doubts', fake = d.authenticity === 'likely_fake';
   // A close-up Claude asked for and hasn't seen leaves the brand unchecked
-  const ifReal = doubt || fake || (!!t.res.unchecked && d.authenticity !== 'unbranded');
+  const ifReal = doubt || fake || !!d.unsure || (!!t.res.unchecked && d.authenticity !== 'unbranded');
   const s = p && toSGD(p, c), tiny = p && s < TINY, unsure = !['high', 'medium'].includes(d.sure);
   const place = d.market === 'US' ? 'in the US ' : d.market === 'SG' ? 'in Singapore ' : '';
   const sells = `second-hand ${place}for about ${worth}${local}${ifReal ? ', if real' : ''}`, say = `Sells ${sells}.`;
@@ -828,7 +828,7 @@ function ruler(d, p) { // numbers only, so building it as a string is safe
   const ends = b - a < 64 ? t(Math.min(W - 60, Math.max(60, (a + b) / 2)), range(d.low_sgd, d.high_sgd, sgd)) : t(clamp(a), sgd(d.low_sgd)) + t(clamp(b), sgd(d.high_sgd)) + (b - a > 180 ? t((a + b) / 2, 'Worth about', 'font-size="14" fill="#525a66"') : '');
   $('ruler').innerHTML = `<svg role="img" aria-label="Worth ${range(d.low_sgd, d.high_sgd, sgd)}${s ? `, shop price ${sgd(s)}` : ''}" viewBox="0 ${-y} 350 ${100 + y}" style="display:block;width:100%;margin-top:16px;overflow:visible"><rect y="32" width="350" height="36" fill="#f0f2f5"/><rect x="${a}" y="32" width="${Math.max(3, b - a)}" height="36" fill="#5b80e0"/><path d="M0 32H350" stroke="#111418" stroke-width="1.5"/><path d="M0 36H351" stroke="#111418" stroke-width="8" stroke-dasharray="1 6" transform="translate(-.5)"/><path d="M0 41H351" stroke="#111418" stroke-width="18" stroke-dasharray="1.5 33.5" transform="translate(-.75)"/><path d="M${a} 32V72M${b} 32V72" stroke="#1d4ed8" stroke-width="3"/>${s ? `<path d="M${m} 20V74" stroke="#111418" stroke-width="3"/><rect x="${lab - 48}" y="0" width="96" height="24" rx="6" fill="#111c36"/><text x="${lab}" y="17" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">Shop ${sgd(s)}</text>` : ''}${ends}</svg>`;
 }
-const AUTH = {__proto__:null, cannot_tell:["Not enough to judge if it's real. Clear close-ups of its labels or maker’s mark would help."], no_warning_signs:["No warning signs seen. Photos can't prove it's real."], some_doubts:['Some details look off. Your call.', 'warn'], likely_fake:['These details look wrong for the brand.', 'bad'], unbranded:['No brand to check']};
+const AUTH = {__proto__:null, cannot_tell:["Not enough to judge if it's real. Clear close-ups of its labels or maker’s mark would help."], no_warning_signs:["No warning signs seen. That doesn't mean it's genuine."], unsure:["Unsure, check by hand", 'warn'], some_doubts:['Some details look off. Your call.', 'warn'], likely_fake:['These details look wrong for the brand.', 'bad'], unbranded:['No brand to check']};
 const MARK = {__proto__:null, ok:['check', ''], doubt:['alert', 'warn'], wrong:['x', 'bad'], not_seen:['minus', 'soft']};
 // Claude sometimes writes "Likely fake" or "Wrong". Read it as meant, or a warning would vanish.
 const word = x => String(x || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -842,11 +842,12 @@ function checkTile({d, unchecked}) {
   const k = d.authenticity;
   if (k === 'likely_fake') return ['Looks fake', 'bad'];
   if (k === 'some_doubts') return ['Some doubts', 'warn'];
+  if (d.unsure) return ['Unsure', 'warn'];
   if (k === 'unbranded') return ['No brand', ''];
   if (unchecked) return ['Needs close-up', ''];
   return [k === 'no_warning_signs' ? 'No warnings' : 'Can’t tell', ''];
 }
-const unsureReal = ({d, unchecked}) => ['likely_fake', 'some_doubts'].includes(d.authenticity) || (!!unchecked && d.authenticity !== 'unbranded');
+const unsureReal = ({d, unchecked}) => d.unsure || ['likely_fake', 'some_doubts'].includes(d.authenticity) || (!!unchecked && d.authenticity !== 'unbranded');
 // What each grade would sell for. Only shown when the figures make sense: worse wear never sells for more.
 function gradePrice(d, i) {
   const f = list(d.grade_factors).map(Number), at = gradeOf(d);
@@ -885,7 +886,7 @@ async function shareCard(t) {
   for (const l of [...lines, line].slice(0, 2)) write(l, 52);
   y += 16;
   write(`${range(d.low_sgd, d.high_sgd, sgd)}${unsureReal(t.res) ? ' if real' : ''}`, 88);
-  const caveat = tone || d.authenticity === 'unbranded' || t.res.unchecked ? check : d.authenticity === 'no_warning_signs' ? 'No warning signs. Photos can’t prove it’s real.' : 'Can’t tell from photos if it’s real';
+  const caveat = d.unsure ? 'Unsure. Check it by hand.' : tone || d.authenticity === 'unbranded' || t.res.unchecked ? check : d.authenticity === 'no_warning_signs' ? 'No warning signs. That doesn’t mean it’s genuine.' : 'Can’t tell from photos if it’s real';
   y += 24;
   write(caveat, 40, tone === 'bad' ? '#ffb4ab' : tone === 'warn' ? '#ffd599' : '#fff');
   write([decadeOf(d), GRADES[gradeOf(d)], RARITY[word(d.rarity)]].filter(Boolean).join('  ·  '), 38, '#c9d6f8', 500);
@@ -893,7 +894,7 @@ async function shareCard(t) {
   return new Promise(r => c.toBlob(r, 'image/png'));
 }
 // A card goes out of date when the price or the fake check changes, so it's only shown while they match
-const cardKey = ({d, unchecked}) => JSON.stringify([d.item, d.authenticity, d.low_sgd, d.high_sgd, !!unchecked]);
+const cardKey = ({d, unchecked}) => JSON.stringify([d.item, d.authenticity, !!d.unsure, d.low_sgd, d.high_sgd, !!unchecked]);
 async function share(t) {
   const res = t.res, key = cardKey(res); res.cardErr = false;
   try {
@@ -905,7 +906,7 @@ async function share(t) {
   if (t === it && t.res === res && view === 'result') { paintResult(); $('card')?.scrollIntoView({block:'nearest'}); }
 }
 function fakeCheck(t) {
-  const {d, second} = t.res, [title, tone] = (!(d.authenticity === 'cannot_tell' && d.labels_seen === true) && AUTH[d.authenticity]) || ["Can't tell if it's real from these photos."];
+  const {d, second} = t.res, [title, tone] = (d.unsure && AUTH.unsure) || (!(d.authenticity === 'cannot_tell' && d.labels_seen === true) && AUTH[d.authenticity]) || ["Can't tell if it's real from these photos."];
   const checks = list(d.checks).filter(c => c?.what).map(c => ({...c, result:word(c.result)})).slice(0, 7).sort((a, b) => ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(a.result) - ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(b.result));
   const ask = t.photos.length && !t.res.deep && !t.res.checking && d.authenticity !== 'unbranded';
   return [h('h2', {id:'checkHead', textContent:title, className:tone || ''}), second && h('p', {className:'soft small', textContent:second}),
@@ -955,8 +956,15 @@ async function closeLook(t, c, signal, strongest, started) {
   const v = {authenticity:said, labels_seen:x.labels_seen, checks:x.checks}; judge(v);
   const same = v.authenticity === d.authenticity, rank = a => ['some_doubts', 'likely_fake'].indexOf(a) + 1;
   const stricter = rank(d.authenticity) > rank(v.authenticity); // a warning is never taken back
-  res.second = `${strongest ? 'Second opinion' : 'Closer look'}: ${x.summary || ''}${same ? '' : ` This differs from the first check, so look closely yourself.${stricter ? ' The stricter answer stands.' : ''}`}`;
   res.deep = !!strongest;
+  // The strongest model also flags genuine pieces, so a warning only it raises is never a fake warning
+  if (strongest && rank(v.authenticity) > rank(d.authenticity)) {
+    const parts = list(x.checks).filter(c => ['wrong', 'doubt'].includes(word(c?.result))).map(c => c.what).filter(Boolean);
+    d.unsure = !rank(d.authenticity);
+    res.second = `Second opinion is unsure: ${x.summary || ''}${parts.length ? ` Check by hand: ${parts.join(', ')}.` : ''}`;
+    return keep(t);
+  }
+  res.second = `${strongest ? 'Second opinion' : 'Closer look'}: ${x.summary || ''}${same ? '' : ` This differs from the first check, so look closely yourself.${stricter ? ' The stricter answer stands.' : ''}`}`;
   if (stricter) {
     const flagged = list(d.checks).filter(c => ['wrong', 'doubt'].includes(word(c?.result))), named = new Set(flagged.map(c => c.what));
     d.checks = [...flagged, ...x.checks.filter(c => !named.has(c?.what))];
@@ -1008,7 +1016,7 @@ function paintResult() {
   // What to pay: the low end of its value, so a resale would still cover it
   // Claude's local figures and haggle line are in the currency you were shopping in, which a price tag needn't match
   const payUp = down2(d.low_sgd * RATES[c]), lc = t.res.cur, here = lc === home, tl = here && amount(d.thrift_low), th = here && amount(d.thrift_high);
-  const doubted = ['likely_fake', 'some_doubts'].includes(d.authenticity);
+  const doubted = d.unsure || ['likely_fake', 'some_doubts'].includes(d.authenticity);
   const usual = tl || th ? range(tl || th, th || tl, n => money(round2(n), lc)) : '';
   const offer = p && !tiny && here && lc !== 'SGD' ? round2(Math.min(d.low_sgd, s * .7) * RATES[lc]) : 0, say = x => String(x || '').replaceAll('{amount}', new Intl.NumberFormat('en-SG').format(offer));
   const kind = kindOf(d), works = kind === 'electronics' || kind === 'watch_clock';
@@ -1068,7 +1076,7 @@ const priceCurOf = t => t.priceCur || t.res.cur || home;
 const paidSGD = t => { const c = priceCurOf(t), p = t.bought && priceOf(t.paid, c); return p && toSGD(p, c) >= TINY ? two(toSGD(p, c)) : ''; };
 // The row's shop price (D:F) and fake check (K)
 const shopCells = t => { const c = priceCurOf(t), p = priceOf(t.price, c); return p && toSGD(p, c) >= TINY ? [p, c, two(toSGD(p, c))] : ['', '', '']; }; // a typing slip isn't saved
-const fakeCell = d => txt((AUTH[d.authenticity] || ["Can't tell"])[0]);
+const fakeCell = d => txt((AUTH[d.unsure ? 'unsure' : d.authenticity] || ["Can't tell"])[0]);
 // What the row holds that can still change
 const markOf = t => JSON.stringify([t.bought, paidSGD(t), shopCells(t), fakeCell(t.res.d)]);
 // Bought and paid can also be edited in My finds, so they are only written over when changed here

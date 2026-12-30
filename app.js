@@ -547,7 +547,8 @@ function connectorReplies(r) {
   return [r?.payload, ...list(r?.content).map(c => c?.text || file(c))].map(json).filter(x => x && typeof x === 'object');
 }
 // The second search's words: the same early, from a half-written answer, as after it, so it is only paid for once
-const moreQuery = d => `${String(d.query || d.item).slice(0, 100)} used price Carousell Singapore`;
+// eBay as well: the Carousell search mostly returns list pages, eBay single items with their prices
+const listingSearch = d => Promise.all(['used price Carousell Singapore', 'sold price eBay'].map(x => moreResults(`${String(d.query || d.item).slice(0, 100)} ${x}`))).then(x => x.flat());
 // A finished value from a half-written answer
 const soFar = (text, key) => { const m = text.match(new RegExp(`"${key}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*"|[\\d.]+(?=\\s*[,}]))`)); try { return m ? JSON.parse(m[1], clean) : ''; } catch { return ''; } };
 // A second search engine, through the owner's Firecrawl connector (2 credits a call). Any failure just leaves Claude's own search.
@@ -663,7 +664,7 @@ async function check(t) {
         const rough = low && high ? `${k === 'likely_fake' ? 'Looks fake. ' : k === 'some_doubts' ? 'Some doubts. ' : ''}Rough price: ${range(Math.min(low, high), Math.max(low, high), sgd)}${k === 'unbranded' ? '' : ' if real'}` : t.rough;
         if (s > t.step || name !== t.name || rough !== t.rough) { t.step = Math.max(s, t.step); t.name = name; t.rough = rough; sync(); }
         // The second search starts as soon as the price is written, not after the whole answer
-        if (!early && c.limits.webSearch && worthSearching(high, k) && !(soFar(text, 'sure') !== 'high' && /"codes"\s*:\s*\[\s*"/.test(text))) { early = true; moreResults(moreQuery({query:soFar(text, 'query'), item:name})); }
+        if (!early && c.limits.webSearch && worthSearching(high, k) && !(soFar(text, 'sure') !== 'high' && /"codes"\s*:\s*\[\s*"/.test(text))) { early = true; listingSearch({query:soFar(text, 'query'), item:name}); }
         // Once the areas to enlarge are written, the closer look and listing search have all they need
         const part = !looked && firstPart(text);
         if (part) { looked = true; ahead = startAhead(t, c, part, canAsk, mine.signal); }
@@ -744,7 +745,7 @@ function startAhead(t, c, half, canAsk, signal) {
 }
 async function askListings(d, sample, signal) {
   tally('searches');
-  const extra = await moreResults(moreQuery(d));
+  const extra = await listingSearch(d);
   if (signal.aborted) throw {code:'cancelled'};
   return {extra, found:await ask(sample, pricePrompt(d) + alsoFound(extra), {webSearch:true, signal, cache:false})};
 }

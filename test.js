@@ -396,7 +396,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   // A page that isn't https gets no link
   await reply(look({}), { text: JSON.stringify({ low_sgd: 40, high_sgd: 60, listings: [{ ...hit('z', 50), url: 'https://plain.example/c' }] }), sources: [{ url: 'http://plain.example/c' }] }); await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); assert(!(await text('#result')).includes('Fire z'));
   // The same item checked again doesn't pay the second search engine twice
-  await p.click('#more'); await priced({}); assert.equal(await p.evaluate(() => fired.length), 1);
+  await p.click('#more'); await priced({}); assert.equal(await p.evaluate(() => fired.length), 2);
   // A check that never answers is given up on, and pricing is free again
   await fresh(); await p.evaluate(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 180000 ? 1500 : ms, ...a); });
   for (let i = 0; i < 2; i++) { await reply(look({}), { hang: true }); await snap(1); await p.click('#go'); await p.locator('#result').waitFor(); await p.click('#close'); }
@@ -423,10 +423,10 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.evaluate(text => stream({ text }), half);
   assert.equal(await text('#found'), 'Looks like: Levi\'s "501" jeans'); assert.equal(await p.evaluate(() => window.fired?.length || 0), 0); // the price isn't finished
   await p.evaluate(text => stream({ text }), half + '0,');
-  await p.waitForFunction(() => window.fired?.length === 1);
+  await p.waitForFunction(() => window.fired?.length === 2);
   await p.evaluate(text => release({ text }), half + '0,"authenticity":"cannot_tell"}');
   await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
-  assert.deepEqual(await p.evaluate(() => fired), ['levis 501 used price Carousell Singapore']);
+  assert.deepEqual(await p.evaluate(() => fired), ['levis 501 used price Carousell Singapore', 'levis 501 sold price eBay']);
 
   // The closer look and listing search start as soon as "boxes" is written, and aren't asked for twice
   await p.click('#again'); await snap(1); await p.evaluate(() => { window.stream = null; window.looks = []; });

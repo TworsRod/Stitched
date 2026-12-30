@@ -6,7 +6,7 @@ A phone web app for thrifting. Photograph clothes, shoes, accessories or a vinta
 
 For brands that are often faked, a second, closer look then runs by itself: the app cuts the logo and labels out of your full-size photos so small stitching and print can be read, adds that brand's sheet from `brands/` (first line: `# Name | other names`), and searches a style code if one is readable. It uses more of your Claude plan, never takes a warning back, and photos still can't prove anything genuine. Under the price it shows a fake-check summary, a condition grade (tap it to see what other grades would sell for), the era and a rough rarity, and it can make a card of a find to send to a friend. My finds adds up what you bought, spent and what it is worth.
 
-It runs as a private page inside Claude, so it uses your own Claude plan and has no server. If your Claude account has the Firecrawl connector, each listing search and shop search also asks Firecrawl (2 Firecrawl credits); without it, or in the friends' copy, only Claude searches.
+It runs as a private page inside Claude, so it uses your own Claude plan and has no server. If your Claude account has the Firecrawl connector, each listing search also asks Firecrawl twice, once for Carousell and once for eBay (4 Firecrawl credits), and each shop search once (2 credits); without it, or in the friends' copy, only Claude searches.
 
 ## Build and test
 

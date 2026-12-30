@@ -102,10 +102,29 @@ function look(src, w, t, sx = 0, sy = 0, sw = src.width, sh = src.height) {
   for (let y = 1; y < t - 1; y++) for (let i = y * w + 1; i < y * w + w - 1; i++) { const v = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i]; sum += v; sq += v * v; n++; }
   return {light:light / g.length, detail:sq / n - (sum / n) ** 2};
 }
-// A hint only, it never blocks. The limits need tuning on real phone photos: plain fabric also has little detail.
+// How crisp the edges are: in the 16px squares with strong contrast, the biggest step from one pixel to the next
+// against the square's whole swing. Blur spreads a step over more pixels. null when there are too few edges to judge.
+function edges(src) {
+  const w = src.width, t = src.height, d = src.getContext('2d').getImageData(0, 0, w, t).data, found = [];
+  const g = new Float32Array(w * t);
+  for (let i = 0; i < g.length; i++) g[i] = .3 * d[i * 4] + .59 * d[i * 4 + 1] + .11 * d[i * 4 + 2];
+  for (let y = 0; y + 16 <= t; y += 16) for (let x = 0; x + 16 <= w; x += 16) {
+    let low = 255, high = 0, step = 0;
+    for (let j = y; j < y + 16; j++) for (let i = j * w + x, end = i + 16; i < end; i++) {
+      low = Math.min(low, g[i]); high = Math.max(high, g[i]);
+      if (i + 1 < end) step = Math.max(step, Math.abs(g[i + 1] - g[i]));
+    }
+    if (high - low > 60) found.push(step / (high - low));
+  }
+  return found.length < 20 ? null : found.sort((a, b) => a - b)[Math.floor(found.length * .75)];
+}
+// A hint only, it never blocks. Set on 15 shop photos smeared by hand: sharp ones scored .33 to .79, unreadable ones .12 to .22.
+// shortcut: not yet tried on real phone frames; move the .22 if it nags on good photos or misses bad ones.
 function flaw(src) {
   const k = 320 / Math.max(src.width, src.height), {light, detail} = look(src, Math.round(src.width * k), Math.round(src.height * k));
-  return light < 28 ? 'dark' : detail < 6 ? 'blurry' : '';
+  if (light < 28) return 'dark';
+  const e = edges(src);
+  return (e === null ? detail < 6 : e < .22) ? 'blurry' : '';
 }
 // For choosing between frames: the middle of the picture at its own size, where shake shows up
 const sharpness = c => { const w = Math.min(640, c.width), t = Math.min(640, c.height); return look(c, w, t, (c.width - w) / 2, (c.height - t) / 2, w, t).detail; };

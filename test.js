@@ -608,6 +608,13 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await snap(1); assert.equal(await p.evaluate(() => frames), 3);
   assert(await p.evaluate(async () => { const i = document.querySelector('#strip img'); await i.decode(); const c = document.createElement('canvas'); c.width = 64; c.height = 1; const x = c.getContext('2d'); window.draw.call(x, i, 0, 0, 64, 1, 0, 0, 64, 1); const v = [...x.getImageData(0, 0, 64, 1).data].filter((_, k) => !(k % 4)); return Math.max(...v) - Math.min(...v) > 150; }));
   await p.evaluate(() => { CanvasRenderingContext2D.prototype.drawImage = window.draw; });
+  // A smeared photo is pointed out, a crisp one isn't
+  const stripes = blur => p.evaluate(blur => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; const x = c.getContext('2d'); x.fillStyle = '#eee'; x.fillRect(0, 0, 800, 600); if (blur) x.filter = `blur(${blur}px)`; x.fillStyle = '#222'; for (let i = 10; i < 800; i += 40) x.fillRect(i, 0, 14, 600); return c.toDataURL('image/png').split(',')[1]; }, blur);
+  for (const [blur, warned] of [[0, false], [4, true]]) {
+    await p.click('#strip button'); await nPics(0); await p.setInputFiles('#gallery', [{ name: 's.png', mimeType: 'image/png', buffer: Buffer.from(await stripes(blur), 'base64') }]); await nPics(1);
+    assert.equal((await text('#tip')).includes('looks blurry'), warned);
+  }
+  await p.click('#strip button'); await nPics(0);
   // An answer that breaks after the price and fake check is still used: badly written, or cut off by the connection
   const answer = look({ item: 'Plain wool scarf', shop_price: { amount: 0 } }).text.split('```json\n')[1].split(',}\n```')[0];
   const upTo = answer.replace(/,"price_reason".*$/s, ',"boxes":[],"price_reason":"a "quoted');

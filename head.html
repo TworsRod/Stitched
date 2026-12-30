@@ -154,7 +154,11 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
 #mapSheet{border-radius:24px 24px 0 0;padding:4px 16px max(16px,calc(var(--bot) + 8px))}#mapCount{width:100%;min-height:48px;border:0;background:none;font-weight:700}#mapCount::after{content:" \25B4";color:var(--blue)}#mapCount[aria-expanded=true]::after{content:" \25BE"}
 #mapList{max-height:42dvh;overflow-y:auto;margin-bottom:8px;overscroll-behavior:contain}#mapList button{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 0;border:0;border-bottom:1.5px dashed var(--stitch);background:none;text-align:left;overflow-wrap:anywhere}#mapList .small{display:block}
 @media (max-height:720px){.sheet#result{top:calc(var(--top) + 84px)}.thumbs{top:calc(var(--top) + 12px)}#bottom{gap:10px}#strip .ph{width:52px;height:52px}}
-@media (max-height:500px){#brand{visibility:hidden}}
+/* Phone on its side: little height, so drop the decoration and let sheets and the map card use what's there */
+@media (max-height:500px){#brand,.thumbs#thumbs,#tip:not(.err){display:none}#items:not(:empty){margin-top:0;max-height:56px}#bottom{gap:8px;bottom:max(10px,calc(var(--bot) + 4px))}
+.sheet#result,#shops,#finds{inset:calc(var(--top) + 12px) 0 0}
+#mapSheet{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 12px}#mapCount{width:auto}#mapList{width:100%;max-height:30dvh}#mapCard{max-height:30dvh}
+#mapDock:has(#mapCard:not([hidden]),#mapList:not([hidden])) #mapSide{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important}.spin{animation-duration:2s!important}.sheet{animation:fade .1s!important;transition:none!important}.sheet.leaving[hidden]{display:none!important}#flash.on{animation-duration:.15s!important}.btn:active,.pill:active,.tile:active,#shutter:active,#snap:active{transform:none!important}}
 </style>
 </head>

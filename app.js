@@ -93,17 +93,22 @@ async function shrink(source) {
     return {blob, full, flaw:flaw(c)};
   } finally { URL.revokeObjectURL(url); }
 }
-// A hint only, it never blocks. The limits need tuning on real phone photos: plain fabric also has little detail.
-function flaw(src) {
-  const k = 320 / Math.max(src.width, src.height), w = Math.round(src.width * k), t = Math.round(src.height * k);
-  const x = h('canvas', {width:w, height:t}).getContext('2d', {willReadFrequently:true}); x.drawImage(src, 0, 0, w, t);
+// How light a picture is, and how much fine detail it holds (less when blurred). Reads the given part of it at w by t.
+function look(src, w, t, sx = 0, sy = 0, sw = src.width, sh = src.height) {
+  const x = h('canvas', {width:w, height:t}).getContext('2d', {willReadFrequently:true}); x.drawImage(src, sx, sy, sw, sh, 0, 0, w, t);
   const p = x.getImageData(0, 0, w, t).data, g = new Float32Array(w * t); let light = 0;
   for (let i = 0; i < g.length; i++) light += g[i] = .3 * p[i * 4] + .59 * p[i * 4 + 1] + .11 * p[i * 4 + 2];
-  if (light / g.length < 28) return 'dark';
   let sum = 0, sq = 0, n = 0;
   for (let y = 1; y < t - 1; y++) for (let i = y * w + 1; i < y * w + w - 1; i++) { const v = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i]; sum += v; sq += v * v; n++; }
-  return sq / n - (sum / n) ** 2 < 6 ? 'blurry' : '';
+  return {light:light / g.length, detail:sq / n - (sum / n) ** 2};
 }
+// A hint only, it never blocks. The limits need tuning on real phone photos: plain fabric also has little detail.
+function flaw(src) {
+  const k = 320 / Math.max(src.width, src.height), {light, detail} = look(src, Math.round(src.width * k), Math.round(src.height * k));
+  return light < 28 ? 'dark' : detail < 6 ? 'blurry' : '';
+}
+// For choosing between frames: the middle of the picture at its own size, where shake shows up
+const sharpness = c => { const w = Math.min(640, c.width), t = Math.min(640, c.height); return look(c, w, t, (c.width - w) / 2, (c.height - t) / 2, w, t).detail; };
 const full = () => it.photos.length >= maxPhotos && !it.photos.some(p => p.bad);
 async function addBlob(source, t = it) {
   if (t.photos.length + t.adding >= maxPhotos && !t.photos.some(p => p.bad)) return;
@@ -250,13 +255,27 @@ $('torch').onclick = async () => {
   try { await tune(); } catch { lit = false; }
   sync();
 };
+// A hand in a shop shakes, so a tap takes three frames and keeps the sharpest
 async function shoot() {
   it.msg = null;
   if (!stream) return $('native').click();
-  const f = crop(), w = video.videoWidth / f, t = video.videoHeight / f, c = h('canvas', {width:w, height:t});
-  c.getContext('2d').drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - t) / 2, w, t, 0, 0, w, t);
+  const t = it, s = stream, f = crop();
+  const grab = () => {
+    const w = video.videoWidth / f, ht = video.videoHeight / f, c = h('canvas', {width:w, height:ht});
+    c.getContext('2d').drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - ht) / 2, w, ht, 0, 0, w, ht);
+    return c;
+  };
+  let best = grab(), score = sharpness(best);
   $('flash').className = ''; void $('flash').offsetWidth; $('flash').className = 'on';
-  await addBlob(c);
+  t.adding++; sync(); // so a price isn't asked for without this photo
+  for (let i = 0; i < 2; i++) {
+    await new Promise(r => setTimeout(r, 70));
+    if (stream !== s || !video.videoWidth) break;
+    const c = grab(), n = sharpness(c);
+    if (n > score) { best = c; score = n; }
+  }
+  t.adding--;
+  await addBlob(best, t);
 }
 $('shutter').onclick = $('snap').onclick = shoot;
 // Phones can end the camera, and the keep-awake lock, while you're in another app
@@ -627,11 +646,11 @@ async function check(t) {
         // The second search starts as soon as the price is written, not after the whole answer
         if (!early && c.limits.webSearch && worthSearching(high, k) && !(soFar(text, 'sure') !== 'high' && /"codes"\s*:\s*\[\s*"/.test(text))) { early = true; moreResults(moreQuery({query:soFar(text, 'query'), item:name})); }
         // Once the areas to enlarge are written, the closer look and listing search have all they need
-        const done = !looked && text.match(/"boxes"\s*:\s*\[[^\]]*\]/);
-        if (done) { looked = true; ahead = startAhead(t, c, text.slice(0, done.index + done[0].length) + '}', canAsk, mine.signal); }
-      }});
+        const part = !looked && firstPart(text);
+        if (part) { looked = true; ahead = startAhead(t, c, part, canAsk, mine.signal); }
+      }}).catch(e => { if (e?.code === 'upstream_error' && firstPart(e.text || '')) return {text:e.text}; throw e; }); // the connection dropped near the end
     if (!live()) return;
-    const d = readJSON(res.text);
+    const d = readAnswer(res.text);
     const wants = canAsk && d.ask?.photo ? {photo:String(d.ask.photo).slice(0, 80), why:String(d.ask.why || '').slice(0, 160)} : null;
     if (wants && !d.item) { t.asks.push(wants); to = 'closer'; return; }
     if (d.retake && canAsk) {
@@ -684,10 +703,20 @@ async function check(t) {
 // Cheap branded pieces get real listings too: most finds are under S$60
 const worthSearching = (high, authenticity) => high >= DEAR || (high >= BRANDED && authenticity !== 'unbranded');
 // A brand with its own sheet, or one that's often faked, gets a second, closer look without being asked
-const worthALook = d => !['likely_fake', 'unbranded'].includes(auth(d.authenticity)) && (sheetsFor(d).length > 0 || WATCHED.test(d.item));
+const worthALook = d => !['likely_fake', 'unbranded'].includes(auth(d.authenticity)) && (sheetsFor(d).length > 0 || WATCHED.test(`${d.brand} ${d.item}`));
+// The answer up to its "boxes": everything the price and fake check need. null until that much is written.
+const firstPart = text => { const m = text.match(/"boxes"\s*:\s*\[[^\]]*\]/); return m && text.slice(text.indexOf('{'), m.index + m[0].length) + '}'; };
+// An answer that breaks after that (cut off, or badly written further down) still counts
+function readAnswer(text) {
+  let d, err; try { d = readJSON(text); } catch (e) { err = e; }
+  if (d?.item || d?.retake || d?.ask) return d;
+  const part = firstPart(text); if (part) try { return readJSON(part); } catch {}
+  if (err) throw err;
+  return d;
+}
 // Starts the follow-up calls from a half-written first answer (cut after "boxes"). A close-up still wanted means no closer look yet.
 function startAhead(t, c, half, canAsk, signal) {
-  let d; try { d = JSON.parse(half.slice(half.indexOf('{')), clean); } catch { return null; }
+  let d; try { d = JSON.parse(half, clean); } catch { return null; }
   if (!d.item || !readPrice(d) || codesWanted(d, c).length) return null; // the name may change
   const run = start => { const ctl = new AbortController(), stop = () => ctl.abort(); signal.addEventListener('abort', stop); const p = start(ctl.signal); p.catch(() => {}); return [p, stop]; };
   const [look, stopLook] = !(canAsk && d.ask?.photo) && worthALook(d) ? run(s => askCloser(t, d, c, s)) : [null, () => {}];

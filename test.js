@@ -600,5 +600,20 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.click('#go'); await p.locator('#result').waitFor(); await p.getByText("Codes can be copied").waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   const [lookedUp, searchAsk] = await p.evaluate(() => calls.slice(-2).map(c => c.prompt)); assert(lookedUp.includes("CW2288-111") && !lookedUp.includes("say real") && searchAsk.includes('Nike Air Force 1'));
   assert((await text('#result')).includes('Nike Air Force 1'));
+  // Of the three frames a tap takes, the sharpest is kept: here only the second isn't blurred
+  await p.click('#again');
+  await p.evaluate(() => { const P = CanvasRenderingContext2D.prototype, draw = window.draw = P.drawImage; window.frames = 0;
+    P.drawImage = function (src, ...a) { if (src.tagName !== 'VIDEO' || this.canvas.id === 'finder') return draw.call(this, src, ...a); const sharp = ++frames === 2;
+      for (let x = 0; x < this.canvas.width; x += 4) { this.fillStyle = sharp ? (x % 8 ? '#fff' : '#000') : '#777'; this.fillRect(x, 0, 4, this.canvas.height); } }; });
+  await snap(1); assert.equal(await p.evaluate(() => frames), 3);
+  assert(await p.evaluate(async () => { const i = document.querySelector('#strip img'); await i.decode(); const c = document.createElement('canvas'); c.width = 64; c.height = 1; const x = c.getContext('2d'); window.draw.call(x, i, 0, 0, 64, 1, 0, 0, 64, 1); const v = [...x.getImageData(0, 0, 64, 1).data].filter((_, k) => !(k % 4)); return Math.max(...v) - Math.min(...v) > 150; }));
+  await p.evaluate(() => { CanvasRenderingContext2D.prototype.drawImage = window.draw; });
+  // An answer that breaks after the price and fake check is still used: badly written, or cut off by the connection
+  const answer = look({ item: 'Plain wool scarf', shop_price: { amount: 0 } }).text.split('```json\n')[1].split(',}\n```')[0];
+  const upTo = answer.replace(/,"price_reason".*$/s, ',"boxes":[],"price_reason":"a "quoted');
+  for (const r of [{ text: upTo }, { code: 'upstream_error', text: upTo }]) {
+    await p.click('#close').catch(() => {}); if (await vis('#result')) await p.click('#again'); await snap(1); await reply(r, market({})); await p.click('#go'); await p.locator('#result').waitFor();
+    assert.equal(await text('#item'), 'Plain wool scarf'); await p.locator('#searching').waitFor({ state: 'hidden' });
+  }
   console.log('all checks passed'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

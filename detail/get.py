@@ -12,7 +12,8 @@ for theme, typ in [('transportation','segment'),('buildings','building'),('base'
     out = open(typ + '.jsonl', 'w'); n = 0
     if not (wide and typ in ('building', 'land_use')):
         d = ds.dataset(f'overturemaps-us-west-2/release/{rel}/theme={theme}/type={typ}/', filesystem=s3)
-        f = (pc.field('bbox','xmin') < E) & (pc.field('bbox','xmax') > W) & (pc.field('bbox','ymin') < N) & (pc.field('bbox','ymax') > S)
+        m = 1024 / min([l for l in area['levels'] if l >= 14000] or [min(area['levels'])]) if typ == 'building' else step  # only close zooms draw buildings
+        f = (pc.field('bbox','xmin') < ea + m) & (pc.field('bbox','xmax') > we - m) & (pc.field('bbox','ymin') < no + m) & (pc.field('bbox','ymax') > so - m)
         if wide and typ == 'segment': f &= pc.field('class').isin(wide)
         if wide and typ == 'land': f &= pc.field('subtype').isin(['forest'])
         if wide and typ == 'division': f &= pc.field('subtype').isin(['locality', 'country', 'region'])
@@ -25,6 +26,6 @@ for theme, typ in [('transportation','segment'),('buildings','building'),('base'
             if wide: g = shapely.simplify(g, tiny)
             rows = b.drop_columns(['geometry']).to_pylist()
             for x, r in zip(g, rows):
-                out.write(json.dumps(dict(g=shapely.geometry.mapping(x), n=(r.get('names') or {}).get('primary'), c=r.get('class'), s=r.get('subtype'))) + '\n'); n += 1
+                out.write(json.dumps(dict(g=shapely.geometry.mapping(x), n=dict((r.get('names') or {}).get('common') or []).get('en') or (r.get('names') or {}).get('primary'), c=r.get('class'), s=r.get('subtype'))) + '\n'); n += 1
     out.close()
     print(typ, n, os.path.getsize(typ + '.jsonl'), flush=True)

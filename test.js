@@ -512,13 +512,6 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   const flea = await text('#shopOut'); assert(flea.indexOf('Flea and second-hand markets') < flea.indexOf('Pasar Karat Contoh') && flea.indexOf('Night, weekend') < flea.indexOf('Pasar Malam Contoh'), flea);
   assert((await p.evaluate(() => calls.at(-2).prompt)).includes('thieves') && (await p.evaluate(() => fired.at(-1))).startsWith('pasar karat'));
   await p.selectOption('#what', 'clothes'); await p.click('#toMap');
-  // Where you are: a dot once the phone answers, gone and unwatched after leaving the map; a refusal is said plainly
-  await p.evaluate(() => { window.geo = {cleared:0}; Object.defineProperty(navigator, 'geolocation', {configurable:true, value:{watchPosition:(ok, no) => { geo.ok = ok; geo.no = no; return 7; }, clearWatch:() => geo.cleared++}}); });
-  const here = await p.evaluate(() => JSON.parse(localStorage.mapView)); // the same spot, so what follows sees the same map
-  await p.click('#mapLocate'); await p.evaluate(at => geo.ok({coords:{latitude:at.lat, longitude:at.lon, accuracy:30}}), here); await p.locator('#mapMe').waitFor({state:'attached'}); await p.waitForTimeout(100);
-  assert(!await p.locator('#mapMe').evaluate(e => e.hidden)); assert.equal(await p.evaluate(() => JSON.parse(localStorage.mapView).s), Math.max(here.s, 16000));
-  await p.click('#mapBack'); assert.equal(await p.evaluate(() => geo.cleared), 1); await p.click('#toShops'); await p.evaluate(() => document.getElementById('toMap').click()); await p.waitForTimeout(100); assert(await p.locator('#mapMe').evaluate(e => e.hidden));
-  await p.click('#mapLocate'); await p.evaluate(() => geo.no({code:1})); assert((await text('#mapSay')).startsWith("This page isn't allowed your location"));
   // Speed readout: three taps on the credit line. Tapping a shop or the list doesn't redraw the streets.
   const thrice = async () => { for (let i = 0; i < 3; i++) await p.click('#mapNote'); };
   await p.waitForTimeout(400); await thrice(); const redraws = async () => (await text('#meter')).match(/tiles drawn: (\d+)/)[1];

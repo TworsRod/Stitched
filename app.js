@@ -379,7 +379,7 @@ function go(name) {
   $('controls').inert = name !== 'camera'; $('controls').style.visibility = name === 'camera' ? '' : 'hidden';
   if (name === 'result') { $('hint').value = it.hint; paintResult(); }
   if (name === 'shops') paintShops();
-  mapUp = name === 'map'; if (mapUp) openMap(); else stopLocate();
+  mapUp = name === 'map'; if (mapUp) openMap();
   if (name === 'finds') loadFinds();
   if (!native) openCamera();
   sync();

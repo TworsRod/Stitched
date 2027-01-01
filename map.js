@@ -1,7 +1,7 @@
 
-/* The shop map. Streets are our own drawing of maps/<city>.js, built into the page (it can't load map tiles), shops come from
+/* The shop map. Streets are our own map pictures (detail/ draws them; it can't load anyone's map tiles), shops come from
    Google Maps through the owner's Firecrawl connector, 10 credits for each tap that searches. */
-// name: [centre lat, centre lon, box of the city (where streets are drawn, for the cities with a maps/ file) (south, west, north, east), other spellings]
+// name: [centre lat, centre lon, box of the city (south, west, north, east), other spellings]
 const PLACES = {__proto__:null,
   hanoi:['Hanoi', 21.031, 105.845, [20.96, 105.76, 21.09, 105.90], ['ha noi']],
   hcmc:['Ho Chi Minh City', 10.779, 106.694, [10.72, 106.62, 10.85, 106.74], ['ho chi minh', 'saigon', 'sai gon', 'hcmc']],
@@ -60,7 +60,7 @@ function toPin(x) {
 
 let pins = load('pins', {}), view0 = load('mapView', null), picked = null, hidden = new Set(), mapSay = '', mapBusy = false, nextPage = null, sheetUp = false;
 let cam = null; // {lat, lon, s}: the middle of the screen, and pixels per degree of latitude
-const refLat = () => Math.round(cam.lat / 5) * 5; // the same squeeze for a whole region, so tiles keep lining up
+const refLat = () => Math.round(cam.lat / 5) * 5; // the same squeeze for a whole region, so pictures keep lining up
 const stretch = () => Math.cos(refLat() * Math.PI / 180);
 const toXY = (lat, lon, w, ht) => [w / 2 + (lon - cam.lon) * stretch() * cam.s, ht / 2 - (lat - cam.lat) * cam.s];
 const km = (a, b, c, d) => 111.2 * Math.hypot(a - c, (b - d) * Math.cos(a * Math.PI / 180));
@@ -79,70 +79,17 @@ function zoomAt(k, x, y) {
   panBy(-dx, -dy); moveCam(cam.lat, cam.lon, s);
 }
 
-/* Street drawing: each city's lines are built into paths once, then only moved and scaled */
-const paths = new Map();
-function cityPaths(key) {
-  if (paths.has(key)) return paths.get(key);
-  const data = $('streets-' + key);
-  if (!data) return null; // the friends' copy carries no streets
-  const m = JSON.parse(data.textContent); // read on first sight of a city, so the app doesn't pay for all of them at launch
-  const [la, lo] = [PLACES[key][1], PLACES[key][2]], k = Math.cos(la * Math.PI / 180), X = x => (x - lo * 1e5) * k, Y = y => la * 1e5 - y;
-  const trace = (p, l, box) => { let x = 0, y = 0; for (let i = 0; i < l.length; i += 2) { x += l[i]; y += l[i + 1]; const a = X(x), b = Y(y); p[i ? 'lineTo' : 'moveTo'](a, b); if (box) { box[0] = Math.min(box[0], a); box[1] = Math.min(box[1], b); box[2] = Math.max(box[2], a); box[3] = Math.max(box[3], b); } } };
-  const area = rings => { const p = new Path2D(); for (const l of rings) { trace(p, l); p.closePath(); } return p; };
-  // Streets go in squares about 1 km across, so only what's on screen is stroked and no one path holds a whole city (heavy work on a phone)
-  const squares = lines => {
-    const all = new Map();
-    for (const l of lines) {
-      const at = `${Math.floor(l[0] / 1000)},${Math.floor(l[1] / 1000)}`;
-      if (!all.has(at)) all.set(at, {p:new Path2D(), box:[Infinity, Infinity, -Infinity, -Infinity]});
-      trace(all.get(at).p, l, all.get(at).box);
-    }
-    return [...all.values()];
-  };
-  const out = {k, major:squares(m.major), minor:squares(m.minor), river:squares(m.river), water:area(m.water), park:area(m.park), names:m.names};
-  paths.set(key, out); return out;
-}
-/* The streets are drawn once, into square tiles at the zoom you're at. Dragging only slides them (a pinch stretches them
-   until it ends), and a tile already drawn isn't drawn again, so moving and tapping cost an iPhone next to nothing. */
-const T = 256, KEEP = 64; // tile size, and how many to hold: about 1 MB each on a phone
-const layers = new Map(); // the zoom on screen, and the one before it until the new one is drawn
-let drawing = 0, resting = 0, named = '', top_ = null, down = 0; // down: fingers on the map
+let drawing = 0, resting = 0, named = '', down = 0; // down: fingers on the map
 function drawSoon() { if (!drawing && mapUp) drawing = requestAnimationFrame(() => { drawing = 0; frame(); }); }
 const onMap = () => Object.values(pins).filter(p => !hidden.has(p.k));
 const inReach = (w, ht, m) => onMap().map(p => [p, ...toXY(p.la, p.lo, w, ht)]).filter(([, x, y]) => x > -m && x < w + m && y > -m && y < ht + m) // m: how far off screen still counts
   .sort((a, b) => b[0].rc - a[0].rc);
-// Draws one tile, or returns null where no city has streets
-function drawTile(s, ref, i, j) {
-  const str = Math.cos(ref * Math.PI / 180), x0 = i * T, y0 = j * T, side = T + 1; // a pixel over, so no seams show
-  const seen = {w:x0 / s / str, e:(x0 + side) / s / str, n:-y0 / s, s:-(y0 + side) / s};
-  const here = Object.entries(PLACES).filter(([, [, , , [so, we, no, ea]]]) => !(seen.e < we || seen.w > ea || seen.n < so || seen.s > no));
-  let c = null, g;
-  for (const [key, [, la, lo]] of here) {
-    const p = cityPaths(key); if (!p) continue;
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    if (!c) {
-      c = h('canvas', {width:Math.round(side * dpr), height:Math.round(side * dpr)});
-      g = c.getContext('2d', {alpha:false}); g.fillStyle = '#f3f1ea'; g.fillRect(0, 0, c.width, c.height); g.lineCap = g.lineJoin = 'round';
-    }
-    const x = lo * str * s - x0, y = -la * s - y0, sx = s * str / p.k / 1e5, sy = s / 1e5;
-    g.setTransform(dpr * sx, 0, 0, dpr * sy, dpr * x, dpr * y);
-    g.fillStyle = '#cde6bd'; g.fill(p.park, 'evenodd'); g.fillStyle = '#a9d3ee'; g.fill(p.water);
-    const left = (-10 - x) / sx, right = (side + 10 - x) / sx, up = (-10 - y) / sy, low = (side + 10 - y) / sy; // the tile, in the city's own units
-    const line = (parts, color, px) => { g.strokeStyle = color; g.lineWidth = px / sy; for (const {p, box} of parts) if (box[2] > left && box[0] < right && box[3] > up && box[1] < low) g.stroke(p); };
-    const big = Math.max(.5, Math.min(2.2, s / 6000));
-    line(p.river, '#a9d3ee', 5 * big); line(p.minor, '#cbc8bf', 3 * big); line(p.major, '#d3c08a', 5 * big);
-    line(p.minor, '#fff', 1.8 * big); line(p.major, '#ffe9a3', 3.4 * big);
-  }
-  if (c) { c.style.left = `${x0}px`; c.style.top = `${y0}px`; }
-  return c;
-}
-const drop = layer => { for (const c of layer.tiles.values()) if (c) c.width = 0; layer.el.remove(); }; // Safari frees a canvas's memory only when it's emptied
-/* Singapore, Malaysia and around also have ready-made detailed pictures, drawn by detail/make.js and kept in the app's
+/* The map is ready-made pictures, drawn by detail/make.js and kept in the app's
    upload storage. The phone only slides them. TILES names the file for each "zoom-column-row"; open sea shares one. */
 const TILES = %%TILES%%;
 const DETAIL = {px:1024, levels:[500, 2000, 7000, 16000, 48000, 100000]}; // as in detail/areas.json
 const detailLayers = new Map();
-let detailLevel = 0, detailUp = false;
+let detailLevel = 0;
 const tileAt = (s, x, y) => TILES[`${s}-${Math.floor(x * s / DETAIL.px)}-${Math.floor(-y * s / DETAIL.px)}`];
 const inDetail = (la, lo) => !!tileAt(16000, lo, la);
 // The zoom level to show: the nearest one whose pictures fill the screen, else a coarser one that does
@@ -156,12 +103,12 @@ function levelFor(w, ht) {
   const off = s => Math.abs(Math.log(cam.s / s)), near = DETAIL.levels.reduce((a, b) => off(b) < off(a) ? b : a);
   return DETAIL.levels.filter(s => s <= near).reverse().find(has) || 0;
 }
-// Puts up the pictures the screen needs. True when they fill the whole screen, so no streets need drawing under them.
+// Puts up the pictures the screen needs
 function detail(w, ht, pinching) {
   const str = stretch();
   // mid-pinch the pictures already up are only stretched
   detailLevel = pinching && detailLevel ? detailLevel : levelFor(w, ht);
-  if (!detailLevel) { for (const l of detailLayers.values()) l.el.remove(); detailLayers.clear(); return detailUp = false; }
+  if (!detailLevel) { for (const l of detailLayers.values()) l.el.remove(); detailLayers.clear(); return; }
   const P = DETAIL.px, s = detailLevel;
   let layer = detailLayers.get(s);
   if (!layer) detailLayers.set(s, layer = {s, el:h('div', {className:'mapLayer'}), imgs:new Map(), i0:Math.floor(cam.lon * s / P), j0:Math.floor(-cam.lat * s / P)});
@@ -171,7 +118,7 @@ function detail(w, ht, pinching) {
   const k = cam.s / s, cx = cam.lon * s, cy = -cam.lat * s;
   const range = m => [Math.floor((cx - (w / 2 + m) / k / str) / P), Math.floor((cx + (w / 2 + m) / k / str) / P), Math.floor((cy - (ht / 2 + m) / k) / P), Math.floor((cy + (ht / 2 + m) / k) / P)];
   const [a, b, c, d] = range(0), [e, f, g, q] = range(100), wanted = new Set();
-  let ready = true;
+  let ready = true; // the zoom before stays up underneath until this one's pictures have all arrived
   for (let i = e; i <= f; i++) for (let j = g; j <= q; j++) {
     const at = `${i}-${j}`, id = TILES[`${s}-${at}`];
     if (!id) continue;
@@ -185,51 +132,19 @@ function detail(w, ht, pinching) {
   }
   for (const [at, img] of layer.imgs) { if (layer.imgs.size <= 6) break; if (!wanted.has(at)) { img.remove(); layer.imgs.delete(at); } } // each is about 16 MB once shown
   if (ready) for (const [old, l] of detailLayers) if (l !== layer) { l.el.remove(); detailLayers.delete(old); }
-  return detailUp = ready || detailUp; // once up, a picture still on its way doesn't bring the drawing back
 }
-// Slides the layers to the camera, then draws a few of the tiles still missing
+// Slides the pictures to the camera
 function frame() {
   const box = $('mapView'), w = box.clientWidth, ht = box.clientHeight;
   if (!w || !cam) return;
-  const ref = refLat(), pinching = down > 1;
-  if (detail(w, ht, pinching)) { for (const l of layers.values()) drop(l); layers.clear(); top_ = null; }
-  else {
-    const s = pinching && top_?.ref === ref ? top_.s : cam.s; // a pinch stretches what's there
-    const key = `${s}|${ref}`;
-    if (!layers.has(key)) {
-      for (const [old, l] of layers) if (l !== top_) { drop(l); layers.delete(old); }
-      layers.set(key, {el:h('div', {className:'mapLayer'}), s, ref, tiles:new Map(), i0:Math.floor(cam.lon * stretch() * s / T), j0:Math.floor(-cam.lat * s / T)});
-    }
-    const layer = layers.get(key);
-    if (layer !== top_) { $('mapTiles').append(layer.el); top_ = layer; }
-    for (const l of layers.values()) {
-      const k = cam.s / l.s, str = Math.cos(l.ref * Math.PI / 180);
-      l.el.style.transform = `translate(${w / 2 + (l.i0 * T - cam.lon * str * l.s) * k}px, ${ht / 2 + (l.j0 * T + cam.lat * l.s) * k}px)${k === 1 ? '' : ` scale(${k})`}`;
-    }
-    // The tiles the screen needs, and a ring beyond it while no finger is down, so a drag has somewhere to go
-    const k = cam.s / s, cx = cam.lon * stretch() * s, cy = -cam.lat * s;
-    const range = m => [Math.floor((cx - (w / 2 + m) / k) / T), Math.floor((cx + (w / 2 + m) / k) / T), Math.floor((cy - (ht / 2 + m) / k) / T), Math.floor((cy + (ht / 2 + m) / k) / T)];
-    const [a, b, c, d] = range(0), [e, f, g, i_] = range(down ? 0 : 160), missing = [], wanted_ = new Set();
-    for (let i = e; i <= f; i++) for (let j = g; j <= i_; j++) {
-      const at = `${i},${j}`, shown = i >= a && i <= b && j >= c && j <= d; wanted_.add(at);
-      if (!layer.tiles.has(at)) missing.push({at, i, j, shown, far:Math.hypot((i + .5) * T - cx, (j + .5) * T - cy)});
-    }
-    missing.sort((p, q) => q.shown - p.shown || p.far - q.far);
-    for (const t of missing.splice(0, pinching ? 0 : down ? 1 : 2)) {
-      const began = performance.now(), tile = drawTile(s, ref, t.i, t.j);
-      layer.tiles.set(t.at, tile);
-      if (tile) { tile.style.left = `${(t.i - layer.i0) * T}px`; tile.style.top = `${(t.j - layer.j0) * T}px`; layer.el.append(tile); meter?.drew(performance.now() - began); }
-    }
-    for (const [at, tile] of layer.tiles) { if (layer.tiles.size <= KEEP) break; if (!wanted_.has(at)) { if (tile) { tile.width = 0; tile.remove(); } layer.tiles.delete(at); } }
-    if (!missing.some(t => t.shown) && !pinching) for (const [old, l] of layers) if (l !== layer) { drop(l); layers.delete(old); }
-    if (missing.length && !pinching) drawSoon();
-  }
-  $('mapNote').textContent = detailLevel || Object.entries(PLACES).some(([key, [, , , [so, we, no, ea]]]) => $('streets-' + key) && Math.abs(cam.lat - (so + no) / 2) < (no - so) / 2 + ht / 2 / cam.s && Math.abs(cam.lon - (we + ea) / 2) < (ea - we) / 2 + w / 2 / cam.s / stretch()) ? `Streets © OpenStreetMap${detailLevel ? ', Overture Maps' : ''}` : 'No street drawing here yet. Shops still show.';
+  const pinching = down > 1;
+  detail(w, ht, pinching);
+  $('mapNote').textContent = detailLevel ? 'Streets © OpenStreetMap, Overture Maps' : 'No map here yet. Shops still show.';
   placePins(inReach(w, ht, 30));
   placeNames(w, ht);
   $('mapNames').hidden = pinching; // names picked for another zoom would pile up mid-pinch
   // Which names fit is worked out again once the map rests
-  const now = `${cam.lat},${cam.lon},${cam.s},${w},${ht},${paths.size}`;
+  const now = `${cam.lat},${cam.lon},${cam.s},${w},${ht}`;
   if (now !== named && !down) { clearTimeout(resting); resting = setTimeout(() => { named = now; pickNames(w, ht); }, 120); }
 }
 let mapNames = []; // shop and district names on screen
@@ -246,9 +161,6 @@ function pickNames(w, ht) {
     mapNames.push({la, lo, dy, el:h('span', {className:kind, textContent:text})});
   };
   for (const [p] of at) write(p.n.length > 28 ? p.n.slice(0, 27) + '…' : p.n, p.la, p.lo, 27, 'shopName', '700 12px system-ui');
-  if (cam.s > 2500 && !detailLevel) for (const city of paths.values()) for (const [name, lon, lat] of city.names) {
-    const [x, y] = toXY(lat / 1e5, lon / 1e5, w, ht); if (x > -160 && x < w + 160 && y > -160 && y < ht + 160) write(name, lat / 1e5, lon / 1e5, 0, 'areaName', '500 11px system-ui');
-  }
   $('mapNames').replaceChildren(...mapNames.map(n => n.el));
   placeNames(w, ht);
 }
@@ -401,10 +313,10 @@ let meter = null, noteTaps = 0, tappedAt = 0;
 function startMeter() {
   const text = h('span'), camBtn = h('button', {type:'button', style:'display:block;min-height:44px;margin-top:4px;padding:0 12px;border:0;border-radius:8px;pointer-events:auto', textContent:'Test: stop the camera'});
   const box = h('div', {id:'meter', style:'position:fixed;z-index:99;left:8px;top:30%;max-width:85%;padding:8px 10px;border-radius:10px;background:#111418e6;color:#fff;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;pointer-events:none'}, text, camBtn);
-  let last = 0, frame = 0, gap = 0, tiles = 0, slowTile = 0, tap = 0, slowTap = 0, drag = null, lastDrag = 'none yet';
+  let last = 0, frame = 0, gap = 0, tap = 0, slowTap = 0, drag = null, lastDrag = 'none yet';
   const camera = () => { const t = stream?.getVideoTracks()[0]; return t ? `${t.readyState}, ${t.enabled ? 'on' : 'disabled'}` : 'stopped'; };
   const show = () => text.textContent = [`last drag: ${lastDrag}`, `longest freeze: ${Math.round(gap)} ms`, `last touch answered in: ${Math.round(tap)} ms (worst ${Math.round(slowTap)})`,
-    `tiles drawn: ${tiles} (slowest ${Math.round(slowTile)} ms)`, `camera: ${camera()}`, `shops kept: ${Object.keys(pins).length}, pins on screen: ${pinEls.size}`, `screen: ${innerWidth}x${innerHeight} @${devicePixelRatio}`].join('\n');
+    `camera: ${camera()}`, `shops kept: ${Object.keys(pins).length}, pins on screen: ${pinEls.size}`, `screen: ${innerWidth}x${innerHeight} @${devicePixelRatio}`].join('\n');
   const watch = now => { if (last && !document.hidden) gap = Math.max(gap, now - last); if (drag) { drag.frames++; drag.gap = Math.max(drag.gap, now - last); } last = now; frame = requestAnimationFrame(watch); };
   // While a finger moves: how often the screen refreshed, how often the phone reported the finger, and the longest hitch
   const moving = () => { drag ||= {began:performance.now(), frames:0, moves:0, gap:0}; drag.moves++; };
@@ -421,8 +333,7 @@ function startMeter() {
   frame = requestAnimationFrame(watch);
   const timer = setInterval(show, 500);
   document.body.append(box); show();
-  return {drew:ms => { tiles++; slowTile = Math.max(slowTile, ms); },
-    stop:() => { clearInterval(timer); cancelAnimationFrame(frame); for (const [type, fn] of on) removeEventListener(type, fn, true); box.remove(); }};
+  return {stop:() => { clearInterval(timer); cancelAnimationFrame(frame); for (const [type, fn] of on) removeEventListener(type, fn, true); box.remove(); }};
 }
 $('mapNote').onclick = () => {
   noteTaps = Date.now() - tappedAt < 800 ? noteTaps + 1 : 1; tappedAt = Date.now();

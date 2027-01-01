@@ -466,18 +466,18 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   // A correction typed for one item doesn't follow the next
   await p.click('#more'); await p.click('[aria-label="Remove photo 1"]'); await snap(1); await priced({ item: 'Next one' });
   assert(!(await p.evaluate(() => calls.at(-2).prompt)).includes('The shopper says it is'));
-  // The map: drawn streets, shops only fetched on a tap, filters, list, card and search
+  // The map: street pictures, shops only fetched on a tap, filters, list, card and search
   await fresh(); await p.click('#toShops'); assert(await vis('#map') && !await vis('#shops'));
   assert.equal(await p.evaluate(() => (window.mapped || []).length), 0); // opening costs nothing
   await p.fill('#mapFind', 'Singapore'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©'));
-  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang'], ['Ipoh', 'ipoh'], ['malacca', 'melaka']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.includes('Overture')); assert(await p.evaluate(k => !document.getElementById('streets-' + k), key)); } // pictures only, no drawn streets
+  for (const [typed, key] of [['Singapore', 'singapore'], ['KL', 'kualalumpur'], ['jb', 'johorbahru'], ['Penang', 'penang'], ['Ipoh', 'ipoh'], ['malacca', 'melaka']]) { await p.fill('#mapFind', typed); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.includes('Overture')); }
   // Singapore, Malaysia and around get ready-made pictures: every one asked for loads, nothing is drawn under them,
   // and the zoom level is the nearest one that fills the screen
   for (const [lat, lon, s, level] of [[1.2995, 103.855, 100000, 100000], [1.35, 103.8, 40000, 48000], [3.147, 101.708, 16000, 16000], [2.195, 102.249, 7000, 7000],
-    [4.0, 102.0, 48000, 2000], [13.0, 101.0, 2000, 0], [6.0, 112.0, 400, 500]]) {
+    [35.678, 139.735, 48000, 48000], [21.031, 105.845, 16000, 16000], [13.75, 100.52, 7000, 7000], [4.0, 102.0, 48000, 2000], [16.0, 108.0, 2000, 0], [6.0, 112.0, 400, 500]]) {
     await p.evaluate(v => { localStorage.mapView = v; }, JSON.stringify({ lat, lon, s })); await p.reload(); await ready(); await p.click('#toShops');
     if (!level) { await p.waitForTimeout(500); assert.equal(await p.locator('#mapDetail img').count(), 0); continue; }
-    await p.waitForFunction(() => { const i = [...document.querySelectorAll('#mapDetail img')]; return i.length && i.every(x => x.naturalWidth) && !document.querySelector('.mapLayer canvas'); });
+    await p.waitForFunction(() => { const i = [...document.querySelectorAll('#mapDetail img')]; return i.length && i.every(x => x.naturalWidth); });
     assert((await p.getAttribute('#mapDetail img >> nth=-1', 'src')).endsWith('?' + level), `${lat},${lon},${s}`);
     assert((await text('#mapNote')).includes('Overture'));
   }
@@ -486,11 +486,11 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   assert.equal(await p.evaluate(() => { document.querySelector('#mapDetail img').onerror(); return document.querySelectorAll('#mapDetail img').length; }), pics - 1); // counted before the next frame asks again
   await p.click('#mapIn'); await p.click('#mapOut'); await p.waitForFunction(n => document.querySelectorAll('#mapDetail img').length >= n, pics);
   await p.fill('#mapFind', 'saigon'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await p.evaluate(() => (window.mapped || []).length), 0);
-  await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap');
+  await p.fill('#mapFind', 'Hanoi'); await p.press('#mapFind', 'Enter'); await p.waitForFunction(() => document.querySelector('#mapNote').textContent.startsWith('Streets ©')); assert.equal(await text('#mapNote'), 'Streets © OpenStreetMap, Overture Maps');
   const place = (id, name, lat, lon, d) => ({ feature_id: id, name, latitude: lat, longitude: lon, address: 'Sample street, Hà Nội', rating: 4.9, review_count: 500, categories: ['Used clothing store'], business_status: 'operational', ...d });
   // Hours as Google words them, open round the clock today and every day so the test doesn't depend on the time
   const week = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map(day => ({ day, hours: ['Open 24 hours'] }));
-  await p.evaluate(r => { window.places = { results: r, has_more: true, next_cursor: '20' }; }, [place('a', 'Thrift <img src=x onerror=alert(1)>', 21.031, 105.845), place('b', 'Chợ Mẫu', 21.02, 105.83, { rating: 4, categories: ['Clothing store'], opening_hours: week, timezone: 'Asia/Saigon', phone: '0912 345 678', phone_e164: '+84912345678', website: 'https://www.instagram.com/cho.mau/', editorial_summary: 'Rails of <b>old</b> denim.' }), place('c', 'Shut For Good', 21.03, 105.85, { business_status: 'permanently_closed' })]);
+  await p.evaluate(r => { window.places = { results: r, has_more: true, next_cursor: '20' }; }, [place('a', 'Thrift <img src=x onerror=alert(1)>', 21.031, 105.845), place('b', 'Chợ Mẫu', 21.025, 105.838, { rating: 4, categories: ['Clothing store'], opening_hours: week, timezone: 'Asia/Saigon', phone: '0912 345 678', phone_e164: '+84912345678', website: 'https://www.instagram.com/cho.mau/', editorial_summary: 'Rails of <b>old</b> denim.' }), place('c', 'Shut For Good', 21.03, 105.85, { business_status: 'permanently_closed' })]);
   await p.click('#mapArea'); await p.waitForSelector('.pin'); assert.equal(await p.locator('.pin').count(), 2); assert.equal(await text('#mapCount'), '2 shops nearby');
   const opts = await p.evaluate(() => mapped[0]); assert(opts.query === 'second-hand clothes' && Math.abs(opts.latitude - 21.031) < .01 && opts.radius_km >= 1 && opts.radius_km <= 30);
   await shot('20-map');
@@ -512,11 +512,10 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   const flea = await text('#shopOut'); assert(flea.indexOf('Flea and second-hand markets') < flea.indexOf('Pasar Karat Contoh') && flea.indexOf('Night, weekend') < flea.indexOf('Pasar Malam Contoh'), flea);
   assert((await p.evaluate(() => calls.at(-2).prompt)).includes('thieves') && (await p.evaluate(() => fired.at(-1))).startsWith('pasar karat'));
   await p.selectOption('#what', 'clothes'); await p.click('#toMap');
-  // Speed readout: three taps on the credit line. Tapping a shop or the list doesn't redraw the streets.
+  // Speed readout: three taps on the credit line. It shows what the phone is doing.
   const thrice = async () => { for (let i = 0; i < 3; i++) await p.click('#mapNote'); };
-  await p.waitForTimeout(400); await thrice(); const redraws = async () => (await text('#meter')).match(/tiles drawn: (\d+)/)[1];
-  await p.waitForTimeout(600); const drawsWas = await redraws();
-  await p.click('#mapCount'); await p.click('#mapList button:has-text("Chợ Mẫu")'); await p.click('#mapCard .x'); await p.waitForTimeout(700); assert.equal(await redraws(), drawsWas);
+  await p.waitForTimeout(400); await thrice();
+  await p.click('#mapCount'); await p.click('#mapList button:has-text("Chợ Mẫu")'); await p.click('#mapCard .x'); await p.waitForTimeout(700);
   assert(!/answered in: 0 ms \(worst 0\)/.test(await text('#meter')));
   assert((await text('#meter')).includes('camera: live, disabled'));
   // The readout's camera test stops it for real, and leaving the map opens it again

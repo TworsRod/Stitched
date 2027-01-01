@@ -19,4 +19,4 @@ It runs as a private page inside Claude, so it uses your own Claude plan and has
 
 Shops, sizes, notes and the last check are also copied to an "App data" tab in your Sheet and read back on opening, because the Claude app can clear the page's storage when it quits. Don't edit that tab.
 
-Singapore, Malaysia and the land and sea around have ready-made map pictures, kept in the artifact's upload storage (declare the `assets` capability). `detail/` draws them (`get.py`, then `make.js`) and `upload.py` names them for upload; map data © OpenStreetMap contributors and Overture Maps Foundation, ODbL.
+The map is ready-made pictures (Singapore, Malaysia and around, plus Hanoi, Ho Chi Minh City, Bangkok, Tokyo, Osaka and Seoul), kept in the artifact's upload storage (declare the `assets` capability). `detail/` draws them (`get.py`, then `make.js`) and `upload.py` names them for upload; map data © OpenStreetMap contributors and Overture Maps Foundation, ODbL.

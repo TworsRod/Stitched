@@ -134,7 +134,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
 .seg button{flex:1 0 auto;white-space:nowrap;min-height:44px;padding:0 4px;border:0;border-radius:9px;background:none;font-size:calc(var(--fs)*.8125)}.seg [aria-pressed=true]{background:var(--navy);color:#fff}
 .conf{display:inline-flex;gap:3px;margin-right:8px}.conf i{width:8px;height:8px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--soft)}.conf .on{background:var(--soft)}
 #card{display:block;width:100%;border-radius:14px;margin-top:12px;-webkit-touch-callout:default}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.stats div{background:var(--fill);border-radius:12px;padding:10px}.stats small{display:block;font-size:12px;color:var(--soft)}.stats b{font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.stats div{background:var(--fill);border-radius:12px;padding:10px}.stats small{display:block;font-size:12px;color:var(--soft)}.stats b{font-variant-numeric:tabular-nums}#both{grid-template-columns:1fr 1fr}#both b{display:block}#both a{color:var(--blue)}
 #growth svg{display:block;width:100%;margin-top:12px}#growth{margin-bottom:4px}#taste{margin-top:12px;font-weight:700}
 #map{inset:0;border-radius:0;background:#f3f1ea}#map::before{display:none}
 #mapView{position:absolute;inset:0;padding:0;overflow:hidden;overflow:clip;touch-action:none;overscroll-behavior:none}#mapDetail,#mapNames{position:absolute;inset:0;pointer-events:none}#mapDetail img{position:absolute;width:1025px;height:1025px;max-width:none}.mapLayer{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}.mapLayer canvas{position:absolute;width:257px;height:257px}#mapNames span{position:absolute;left:0;top:0;white-space:nowrap;line-height:16px;-webkit-text-stroke:3.5px #fff;paint-order:stroke fill;font:500 11px system-ui;color:#6b7079}#mapNames .shopName{font:700 12px system-ui;color:var(--ink)}
@@ -233,6 +233,7 @@ summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--blue
       <h1 id="item" tabindex="-1"></h1><p class="soft small" id="sure"></p>
       <div id="searching" class="busy" role="status" hidden></div>
       <p class="big" id="verdict"></p>
+      <div id="both" class="stats"></div>
       <div id="ruler"></div>
       <div class="field"><label for="price">Shop price</label><span class="box"><input id="price" inputmode="decimal" autocomplete="off"><select id="cur" aria-label="Currency"></select></span></div>
       <p class="soft small" id="read" role="status" style="text-align:right;margin-top:4px"></p>

@@ -319,7 +319,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   assert.equal(await text('#verdict'), 'Maybe S$10 to S$25 if real'); t = await text('#result'); assert(t.includes('no listings checked') && t.includes('Get closer to the neck label') && t.includes('Not checked yet'), t); await shot('16-cheap');
   await p.fill('#price', '100'); await p.locator('#price').blur(); assert.equal(await text('#verdict'), 'Maybe good price, if real'); assert.equal(await p.getAttribute('#verdict', 'class'), 'big  long');
   await reply(market({ low_sgd: 12, high_sgd: 20, listings: [{ ...listings[0] }] })); await p.click('#listBtn'); await p.getByText('Based on 1 sold price').waitFor(); assert.equal(await p.locator('#listBtn').count(), 0);
-  assert.equal((await p.evaluate(() => calls.at(-1))).web, true); assert((await p.evaluate(() => calls.at(-1).prompt)).includes('at most twice'));
+  assert.equal((await p.evaluate(() => calls.at(-1))).web, true); assert((await p.evaluate(() => calls.at(-1).prompt)).includes('at most three times'));
   await p.click('#closeUp'); await p.locator('#closer').waitFor(); assert(!await vis('#closerGo')); assert.equal(await text('#closerBack'), 'Back to the price'); await p.click('#snap'); await p.locator('#closerGo', { hasText: 'Check again' }).waitFor(); await p.click('#closerBack'); await p.locator('#result').waitFor();
   await reply(look(cheap)); await p.click('#closeUp'); await p.click('#closerGo'); await p.locator('#result').waitFor(); await p.waitForFunction(() => !document.querySelector('#verdict').textContent.includes('if real'));
   // One Recent row per item, kept up to date
@@ -399,7 +399,13 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   // A page that isn't https gets no link
   await reply(look({}), { text: JSON.stringify({ low_sgd: 40, high_sgd: 60, listings: [{ ...hit('z', 50), url: 'https://plain.example/c' }] }), sources: [{ url: 'http://plain.example/c' }] }); await p.click('#more'); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); assert(!(await text('#result')).includes('Fire z'));
   // The same item checked again doesn't pay the second search engine twice
-  await p.click('#more'); await priced({}); assert.equal(await p.evaluate(() => fired.length), 2);
+  await p.click('#more'); await priced({}); assert.equal(await p.evaluate(() => fired.length), 3);
+  // Both prices show: the new one is a guess until a returned page backs it
+  await fresh(); await snap(1); await priced({ retail_sgd: 120 }); assert((await text('#both')).includes('about S$120') && (await text('#both')).includes('guess'), await text('#both'));
+  const shop = { title: 'New', price: 159, currency: 'SGD', same: false, url: 'https://brand.example/n' };
+  await fresh(); await snap(1); await reply(look({ retail_sgd: 120, low_sgd: 70, high_sgd: 90 }), { text: JSON.stringify({ low_sgd: 40, high_sgd: 60, listings: [], retail: shop }), sources: [{ url: shop.url }] }); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' });
+  t = await text('#both'); assert(t.includes('S$159') && t.includes('brand.example') && t.includes('similar model') && t.includes('S$70 to S$90'), t); await shot('18-both');
+  await fresh(); await snap(1); await reply(look({ low_sgd: 70, high_sgd: 90 }), { text: JSON.stringify({ low_sgd: 40, high_sgd: 60, listings: [], retail: shop }), sources: [] }); await p.click('#go'); await p.locator('#searching').waitFor({ state: 'hidden' }); assert(!(await text('#both')).includes('159'));
   // A check that never answers is given up on, and pricing is free again
   await fresh(); await p.evaluate(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 180000 ? 1500 : ms, ...a); });
   for (let i = 0; i < 2; i++) { await reply(look({}), { hang: true }); await snap(1); await p.click('#go'); await p.locator('#result').waitFor(); await p.click('#close'); }
@@ -426,10 +432,10 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.evaluate(text => stream({ text }), half);
   assert.equal(await text('#found'), 'Looks like: Levi\'s "501" jeans'); assert.equal(await p.evaluate(() => window.fired?.length || 0), 0); // the price isn't finished
   await p.evaluate(text => stream({ text }), half + '0,');
-  await p.waitForFunction(() => window.fired?.length === 2);
+  await p.waitForFunction(() => window.fired?.length === 3);
   await p.evaluate(text => release({ text }), half + '0,"authenticity":"cannot_tell"}');
   await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
-  assert.deepEqual(await p.evaluate(() => fired), ['levis 501 used price Carousell Singapore', 'levis 501 sold price eBay']);
+  assert.deepEqual(await p.evaluate(() => fired), ['levis 501 used price Carousell Singapore', 'levis 501 sold price eBay', 'levis 501 official price Singapore']);
 
   // The closer look and listing search start as soon as "boxes" is written, and aren't asked for twice
   await p.click('#again'); await snap(1); await p.evaluate(() => { window.stream = null; window.looks = []; });

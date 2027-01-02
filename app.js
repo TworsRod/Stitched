@@ -943,9 +943,11 @@ function makerCheck(d) {
 }
 function fakeCheck(t) {
   const {d, second} = t.res, [title, tone] = (d.unsure && AUTH.unsure) || (!(d.authenticity === 'cannot_tell' && d.labels_seen === true) && AUTH[d.authenticity]) || ["Can't tell if it's real from these photos."];
+  // In blind tests photos passed most fakes of much-copied brands, so a clean result there says so
+  const copied = !d.unsure && d.authenticity === 'no_warning_signs' && (sheetsFor(d).length > 0 || WATCHED.test(`${d.brand} ${d.item}`));
   const checks = list(d.checks).filter(c => c?.what).map(c => ({...c, result:word(c.result)})).slice(0, 7).sort((a, b) => ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(a.result) - ['wrong', 'doubt', 'ok', 'not_seen'].indexOf(b.result));
   const ask = t.photos.length && !t.res.deep && !t.res.checking && d.authenticity !== 'unbranded';
-  return [h('h2', {id:'checkHead', textContent:title, className:tone || ''}), second && h('p', {className:'soft small', textContent:second}),
+  return [h('h2', {id:'checkHead', textContent:title, className:tone || ''}), copied && h('p', {id:'copied', className:'small warn', textContent:'This brand is often copied, and photos miss most copies. Check it by hand before paying for the name.'}), second && h('p', {className:'soft small', textContent:second}),
     h('ul', {className:'list'}, ...checks.map(c => { const [i, k] = MARK[c.result] || MARK.not_seen; return h('li', {className:k}, icon(i), h('span', {}, h('span', {className:'sr', textContent:({__proto__:null, ok:'Passed. ', doubt:'Doubtful. ', wrong:'Failed. '})[c.result] || 'Not checked. '}), `${c.what}: ${c.note || (c.result === 'ok' ? 'looks right' : c.result === 'not_seen' ? 'not photographed' : 'look closer')}`)); })),
     makerCheck(d),
     ask && h('button', {type:'button', id:'second', className:'btn mini', style:'margin-top:12px', onclick:() => secondLook(t)}, 'Get a second opinion'),

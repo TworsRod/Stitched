@@ -17,7 +17,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
     window.calls = []; window.replies = []; window.rows = [];
     const f = async (prompt, o) => {
       // The unasked closer look is kept apart from the calls each step counts; it answers only when a test gives it something
-      if (prompt.startsWith('Judge whether') && !o.modelTier) { (window.looks ||= []).push({ prompt, n: o.images.length, web: !!o.webSearch }); return window.closeReplies?.shift() || { text: '{}' }; }
+      if (prompt.startsWith('Judge whether') && !o.modelTier) { (window.looks ||= []).push({ prompt, n: o.images.length, web: !!o.webSearch }); const r = window.closeReplies?.shift() || { text: '{}' }; if (r.part) { o.onText?.({ text: r.part }); await new Promise(go => { window.lookGo = go; }); } return r; }
       calls.push({ prompt, n: o.images?.length || 0, web: !!o.webSearch, tier: o.modelTier, w: o.images?.[0].size });
       const r = window.replies.shift() || { hang: true }; if (r.code) throw r;
       if (r.hang) return new Promise((y, j) => { window.stream = o.onText; r.go = window.release = v => y(v); o.signal.addEventListener('abort', () => j({ code: 'cancelled' })); });
@@ -642,6 +642,20 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   const asked2 = await p.evaluate(n => calls.slice(n).map(c => c.prompt), n2); assert.equal(asked2.length, 2); assert(asked2[1].includes('Barbour Bedale') && asked2[1].includes('S$90 to S$140'));
   assert((await p.evaluate(() => looks.at(-1).prompt)).includes('"read":{"differs"'));
   assert((await text('#both')).includes('S$90') && !(await text('#both')).includes('S$30'));
+  // The listings are searched as soon as the close-up has named the item, while the rest of its answer is still being written
+  for (const differs of [true, false]) { 
+    await p.click('#again'); await p.setInputFiles('#gallery', [{ name: 'big.png', mimeType: 'image/png', buffer: Buffer.from(big, 'base64') }]); await nPics(1);
+    const named = differs ? '{"read":{"differs":true,"brand":"Barbour","item":"Barbour {Bedale} jacket","query":"barbour bedale","low_sgd":90,"high_sgd":140}' : '{"read":{"differs":false,"brand":"","item":"","query":"","low_sgd":0,"high_sgd":0}';
+    await p.evaluate(named => { window.closeReplies = [{ part: named + ',"labels_seen":false,"checks":[', text: named + ',"authenticity":"cannot_tell","checks":[{"what":"Label","result":"ok","note":"x"}],"summary":"Label read"}' }]; }, named);
+    await reply(look({ item: 'Nike jacket', brand: '', sure: 'low', low_sgd: 40, high_sgd: 60, boxes: [{ photo: 1, x: .1, y: .1, w: .12, h: .1 }] }), market({}));
+    const n = await p.evaluate(() => calls.length); await p.click('#go'); await p.waitForFunction(n => calls.length === n + 2, n);
+    assert((await p.evaluate(() => calls.at(-1).prompt)).includes(differs ? 'Barbour {Bedale}' : 'Nike jacket'));
+    assert((await text('#searching')).includes('Looking closer'));
+    await p.evaluate(() => lookGo()); await p.getByText('Closer look: Label read').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+    assert.equal(await p.getByText('corrected from the close-up (first: Nike jacket)').count(), differs ? 1 : 0);
+    assert.equal(await p.evaluate(() => calls.length), n + 2); // searched once
+    assert(/Price shown after \d+ s, listings after \d+ s/.test(await text('#foot')));
+  }
   // Of the three frames a tap takes, the sharpest is kept: here only the second isn't blurred
   await p.click('#again');
   await p.evaluate(() => { const P = CanvasRenderingContext2D.prototype, draw = window.draw = P.drawImage; window.frames = 0;

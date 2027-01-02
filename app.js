@@ -448,7 +448,7 @@ function paintWait() {
   $('waitPics').replaceChildren(...it.photos.slice(0, 5).map((p, i) => h('img', {src:p.url, alt:`Your photo ${i + 1}`})));
   tick();
 }
-const seconds = () => it.since ? Math.round((Date.now() - it.since) / 1000) : 0;
+const seconds = (t = it) => t.since ? Math.round((Date.now() - t.since) / 1000) : 0;
 function tick() {
   $('secs').textContent = `${seconds()} seconds so far. Stop keeps your photos.`;
   const x = $('searching').querySelector('.secs'); if (x) x.textContent = it.res?.searching || it.res?.checking ? ` ${seconds()} s` : '';
@@ -650,6 +650,7 @@ async function check(t) {
   t.msg = null; t.step = 0; t.name = ''; t.rough = '';
   mine.signal.addEventListener('abort', () => { t.res ??= old; if (t.res) t.res.searching = t.res.checking = false; });
   let to = 'camera', ahead = null; // ahead: the follow-up calls, started before the first answer is finished
+  let heard; const read = new Promise(done => { heard = done; }); // the name as the close-up reads it
   // The old price stays until a new one arrives, but the waiting sheet covers it
   t.res = null; if (t === it) go('wait'); stayAwake();
   const show = name => { if (t === it && ['wait', 'closer'].includes(view)) go(name); else sync(); };
@@ -670,7 +671,7 @@ async function check(t) {
         if (!early && c.limits.webSearch && worthSearching(high, k) && soFar(text, 'sure') === 'high' && (soFar(text, 'brand') || !/"codes"\s*:\s*\[\s*"/.test(text))) { early = true; listingSearch({query:soFar(text, 'query'), item:name}); }
         // Once the areas to enlarge are written, the closer look and listing search have all they need
         const part = !looked && firstPart(text);
-        if (part) { looked = true; ahead = startAhead(t, c, part, canAsk, mine.signal); }
+        if (part) { looked = true; ahead = startAhead(t, c, part, canAsk, mine.signal, heard); }
       }}).catch(e => { if (e?.code === 'upstream_error' && firstPart(e.text || '')) return {text:e.text}; throw e; }); // the connection dropped near the end
     if (!live()) return;
     const d = readAnswer(res.text);
@@ -699,6 +700,7 @@ async function check(t) {
     // Label codes are looked up before the closer look and listings, so both use the better name
     const codes = codesWanted(d, c);
     t.res = {d, id:Date.now(), listings:[], cur:at, city:trip && (!trip.cur || trip.cur === at) ? trip.city : '', searching:wantsSearch(), checking:wantsLook() || codes.length > 0, searched:false, canList:!!c.limits.webSearch, unchecked:!!wants || skipped, row:same && old.row || '', rowItem:same && old.rowItem || '', when:same && old.when || '', note:c.limits.webSearch ? '' : "Web search isn't available in this view, so this is Claude's own estimate."};
+    t.res.took = seconds(t);
     URL.revokeObjectURL(old?.card); remember(t); show('result');
     const shownRes = t.res;
     const named = codes.length > 0 && await codeLook(t, c, mine.signal, codes).catch(() => false);
@@ -706,15 +708,20 @@ async function check(t) {
     const auto = named || wantsSearch(), closer = wantsLook(), reread = closer && rereads(d);
     if (codes.length) { Object.assign(shownRes, {searching:auto, checking:closer}); keep(t); if (t === it && view === 'result') paintResult(); }
     if (!closer) ahead?.stopLook();
-    let renamed = false;
-    const looking = closer && closeLook(t, c, mine.signal, false, ahead?.look).then(x => { renamed = x; }).catch(() => { if (live()) t.lookMsg = "The closer look didn't finish. Tap to try again."; }).finally(() => { shownRes.checking = false; if (live()) { keep(t); if (t === it && view === 'result') paintResult(); } });
-    // An unsure item is searched after the closer look, so the search uses the name and price read close up
+    const looking = closer && closeLook(t, c, mine.signal, false, ahead?.look, heard).catch(() => {
+      if (!live()) return;
+      t.lookMsg = "The closer look didn't finish. Tap to try again.";
+      if (shownRes.was) shownRes.second = `The name and price were corrected from the close-up (first: ${shownRes.was}).`;
+    }).finally(() => { shownRes.checking = false; if (live()) { keep(t); if (t === it && view === 'result') paintResult(); } });
+    const listed = async started => { await search(t, c.sample, mine.signal, started); if (live() && shownRes.searched) { shownRes.done = seconds(t); keep(t); } };
+    // An unsure item is searched once the close-up has named it, which it does first, so the rest of its answer isn't waited for
     const searching = async () => {
-      if (!reread) return auto && search(t, c.sample, mine.signal, ahead?.found);
-      await looking; if (!live()) return;
-      shownRes.searching = auto || renamed && wantsSearch();
-      if (shownRes.searching) { if (t === it && view === 'result') paintResult(); return search(t, c.sample, mine.signal); }
+      if (!reread) return auto && listed(ahead?.found);
+      const said = await Promise.race([read, looking]); if (!live()) return;
+      if (said) renameOnce(shownRes, said);
+      shownRes.searching = auto || !!shownRes.was && wantsSearch();
       keep(t); if (t === it && view === 'result') paintResult();
+      if (shownRes.searching) return listed();
     };
     await Promise.all([looking, searching()]);
     if (live()) log(t);
@@ -750,11 +757,11 @@ function readAnswer(text) {
   return d;
 }
 // Starts the follow-up calls from a half-written first answer (cut after "boxes"). A close-up still wanted means no closer look yet.
-function startAhead(t, c, half, canAsk, signal) {
+function startAhead(t, c, half, canAsk, signal, heard) {
   let d; try { d = JSON.parse(half, clean); } catch { return null; }
   if (!d.item || !readPrice(d) || codesWanted(d, c).length) return null; // the name may change
   const run = start => { const ctl = new AbortController(), stop = () => ctl.abort(); signal.addEventListener('abort', stop); const p = start(ctl.signal); p.catch(() => {}); return [p, stop]; };
-  const [look, stopLook] = !(canAsk && d.ask?.photo) && worthALook(d) ? run(s => askCloser(t, d, c, s)) : [null, () => {}];
+  const [look, stopLook] = !(canAsk && d.ask?.photo) && worthALook(d) ? run(s => askCloser(t, d, c, s, false, heard)) : [null, () => {}];
   const [found, stopFound] = c.limits.webSearch && worthSearching(d.high_sgd, auth(d.authenticity)) && !(look && rereads(d)) ? run(s => askListings(d, c.sample, s)) : [null, () => {}];
   return {look, found, stopLook, stop:() => { stopLook(); stopFound(); }};
 }
@@ -974,7 +981,7 @@ Reply with only this JSON in plain British English: {"exact":false,"brand":"","i
   return true;
 }
 // Looks again at the photos, with close-ups and the brand's own sheet
-async function askCloser(t, d, c, signal, strongest) {
+async function askCloser(t, d, c, signal, strongest, heard) {
   const cuts = await cutOuts(t, d, c.limits.images.maxCount - t.photos.length), sheets = sheetsFor(d);
   if (signal.aborted) throw {code:'cancelled'};
   tally('checks');
@@ -987,16 +994,17 @@ ${$('guide').textContent.trim()}
 ${sheets.map(x => x.text).join('\n\n')}
 </brand_sheet>
 In the sheet, [C] points and [B] points on their own never justify more than some_doubts.` : ''}${again ? `
-The first look was not sure what this is. Read the labels, codes and marks in the enlargements. Set "read.differs" true only if something readable shows that name is wrong or too vague to price, and then give the better brand, item, search words and second-hand value in Singapore dollars. ${SG_USED} Otherwise false.` : ''}
-Reply with only this JSON in plain British English: {"labels_seen":false,"authenticity":"no_warning_signs|some_doubts|likely_fake|cannot_tell","checks":[{"what":"part checked","result":"ok|doubt|wrong|not_seen","note":"what you saw and where to look, under 20 words"}],"summary":"the main reason, under 25 words"${again ? ',"read":{"differs":false,"brand":"","item":"brand and what it is, under 9 words","query":"3 to 6 words to type into a resale site","low_sgd":0,"high_sgd":0}' : ''}}
-Use 3 to 7 checks, with not_seen for parts that matter but weren't photographed. "labels_seen" is true only if the photos show, readably, both the brand label and the care or code tag (clothing), the inside label and serial or date code (shoes and bags), or the maker\'s mark, signature, serial or model plate (anything else).`, {images:[...t.photos.map(p => p.blob), ...cuts], signal, cache:false, webSearch:web, ...(strongest && {modelTier:'complex'})});
+The first look was not sure what this is. Read the labels, codes and marks in the enlargements. Write "read" first. Set "read.differs" true only if something readable shows that name is wrong or too vague to price, and then give the better brand, item, search words and second-hand value in Singapore dollars. ${SG_USED} Otherwise false.` : ''}
+Reply with only this JSON, keys in this order, in plain British English: {${again ? '"read":{"differs":false,"brand":"","item":"brand and what it is, under 9 words","query":"3 to 6 words to type into a resale site","low_sgd":0,"high_sgd":0},' : ''}"labels_seen":false,"authenticity":"no_warning_signs|some_doubts|likely_fake|cannot_tell","checks":[{"what":"part checked","result":"ok|doubt|wrong|not_seen","note":"what you saw and where to look, under 20 words"}],"summary":"the main reason, under 25 words"}
+Use 3 to 7 checks, with not_seen for parts that matter but weren't photographed. "labels_seen" is true only if the photos show, readably, both the brand label and the care or code tag (clothing), the inside label and serial or date code (shoes and bags), or the maker\'s mark, signature, serial or model plate (anything else).`, {images:[...t.photos.map(p => p.blob), ...cuts], signal, cache:false, webSearch:web, ...(strongest && {modelTier:'complex'}),
+  onText:({text}) => { const m = again && text.match(/"read"\s*:\s*(\{(?:"(?:[^"\\]|\\.)*"|[^{}"])*\})/); if (m) try { heard?.(JSON.parse(m[1], clean)); } catch {} }});
 }
-async function closeLook(t, c, signal, strongest, started) {
-  const res = t.res, d = res.d, out = await (started || askCloser(t, d, c, signal, strongest));
+async function closeLook(t, c, signal, strongest, started, heard) {
+  const res = t.res, d = res.d, out = await (started || askCloser(t, d, c, signal, strongest, heard));
   if (signal.aborted) return;
   const x = readJSON(out.text), said = auth(x.authenticity); if (!said || !list(x.checks).length) throw 0;
   const v = {authenticity:said, labels_seen:x.labels_seen, checks:x.checks}; judge(v);
-  const renamed = !strongest && rereads(d) && rename(d, x.read);
+  const renamed = !strongest && rereads(d) && renameOnce(res, x.read);
   const same = v.authenticity === d.authenticity, rank = a => ['some_doubts', 'likely_fake'].indexOf(a) + 1;
   const stricter = rank(d.authenticity) > rank(v.authenticity); // a warning is never taken back
   res.deep = !!strongest;
@@ -1014,8 +1022,9 @@ async function closeLook(t, c, signal, strongest, started) {
   } else Object.assign(d, v, {checks:x.checks});
   if (renamed) res.second += ` The name and price were corrected from the close-up (first: ${renamed}).`;
   keep(t);
-  return !!renamed;
 }
+// The close-up's new name is taken once, whether it's seen while the answer is still arriving or at the end
+const renameOnce = (res, read) => res.was ||= rename(res.d, read);
 // Takes the better name read from the enlargements, and returns the old one. The price new was a guess for the old name, so it goes
 function rename(d, r) {
   if (r?.differs !== true || !r.item) return '';
@@ -1093,7 +1102,8 @@ function paintResult() {
   $('rest').replaceChildren(...parts.flat().filter(Boolean));
   paintSave(t);
   if (again) [...$('resBody').querySelectorAll('button,a,summary')].find(x => (x.id || x.textContent) === again)?.focus({preventScroll:true});
-  $('foot').textContent = `This app doesn't keep your photos. They're sent to Claude for the check. Exchange rates from ${RATE_DATE}.`;
+  const {took, done} = t.res; // how long this check took on this phone
+  $('foot').textContent = `${took >= 0 ? `Price shown after ${took} s${done >= 0 ? `, listings after ${done} s` : ''}. ` : ''}This app doesn't keep your photos. They're sent to Claude for the check. Exchange rates from ${RATE_DATE}.`;
   paintBusy();
 }
 function setPrice(v, typing) { it.price = v; it.priceCur = cur(); it.tagRead = false; if (!typing) { $('price').value = v; queueMicrotask(() => log(it)); }

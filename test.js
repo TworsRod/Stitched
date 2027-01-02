@@ -28,7 +28,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
     window.tabs = tabs;
     const mcp = { callTool: async (...a) => {
       if (a[0] === 'Firecrawl' && a[1] === 'firecrawl_scrape') { (window.mapped ||= []).push(...[].concat(a[2].alexandria).map(c => c.options)); if (window.mapHold) await new Promise(r => { window.mapGo = r; }); if (window.mapFail) throw { code: window.mapFail }; return { payload: { data: { alexandria: [].concat(a[2].alexandria).map(() => ({ data: window.places || { results: [] } })) } } }; }
-      if (a[0] === 'Firecrawl') { (window.fired ||= []).push(a[2].query); if (window.fireFail) throw { code: 'tool_error' }; return { payload: { data: { web: window.fire || [] } } }; }
+      if (a[0] === 'Firecrawl') { (window.fired ||= []).push(a[2].query); (window.wheres ||= []).push(a[2].location || ''); if (window.fireFail) throw { code: 'tool_error' }; return { payload: { data: { web: window.fire || [] } } }; }
       rows.push(a); if (window.sheetFail) throw { code: window.sheetFail };
       const [, tool, { range, values }] = a;
       if (range.startsWith("'App data'")) {
@@ -436,6 +436,7 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.evaluate(text => release({ text }), half + '0,"authenticity":"cannot_tell"}');
   await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert.deepEqual(await p.evaluate(() => fired), ['levis 501 used price Carousell Singapore', 'levis 501 sold price eBay', 'levis 501 official price Singapore']);
+  assert.deepEqual(await p.evaluate(() => wheres), ['', '', 'Singapore']); // the price new is searched as if from here
 
   // The closer look and listing search start as soon as "boxes" is written, and aren't asked for twice
   await p.click('#again'); await snap(1); await p.evaluate(() => { window.stream = null; window.looks = []; });

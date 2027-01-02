@@ -469,7 +469,7 @@ async function ask(sample, prompt, {signal, ...options}) {
 }
 const where = c => trip?.city && trip.cur === c ? JSON.stringify(trip.city) : c === 'SGD' ? 'Singapore' : `a country that uses ${c}`;
 // Without this the guesses ran high. Levels from Carousell Singapore asking prices, Jan 2027
-const SG_USED = 'Second-hand clothes are cheap in Singapore, and they are easy to price too high. Used Carousell asking prices for everyday high-street and sportswear brands (such as Uniqlo, Abercrombie, Under Armour or Puma) are mostly S$5 to S$15 for tees and tops and S$8 to S$30 for dresses and sweatshirts, and Ralph Lauren or Lacoste polos S$18 to S$40. Things often sell for less than asked. Do not carry over US levels or a share of the price new. Rare, vintage or sought-after pieces can be worth far more.';
+const SG_USED = 'Second-hand clothes are cheap in Singapore, and they are easy to price too high. Used Carousell asking prices for everyday high-street and sportswear brands (such as Uniqlo, Abercrombie, Under Armour or Puma) are mostly S$5 to S$15 for tees and tops and S$8 to S$30 for dresses and sweatshirts, and Ralph Lauren or Lacoste pique polos S$18 to S$40. Things often sell for less than asked. Do not carry over US levels or a share of the price new. These levels are only for those plain everyday pieces: for anything else, such as rugby shirts, knitwear, jackets, designer labels, or rare and vintage finds, do not lower your estimate to fit them.';
 function photoPrompt(t, canAsk, at) {
   const answered = t.asks.map((a, i) => {
     const at = t.photos.flatMap((p, k) => p.ask === i + 1 ? [k + 1] : []);

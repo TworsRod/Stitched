@@ -666,8 +666,8 @@ async function check(t) {
         // Unchecked so far, so "if real" unless there is no brand to fake
         const rough = low && high ? `${k === 'likely_fake' ? 'Looks fake. ' : k === 'some_doubts' ? 'Some doubts. ' : ''}Rough price: ${range(Math.min(low, high), Math.max(low, high), sgd)}${k === 'unbranded' ? '' : ' if real'}` : t.rough;
         if (s > t.step || name !== t.name || rough !== t.rough) { t.step = Math.max(s, t.step); t.name = name; t.rough = rough; sync(); }
-        // The second search starts as soon as the price is written, not after the whole answer
-        if (!early && c.limits.webSearch && worthSearching(high, k) && soFar(text, 'sure') === 'high') { early = true; listingSearch({query:soFar(text, 'query'), item:name}); }
+        // The second search starts as soon as the price is written, not after the whole answer. Not with a code and no brand: the name may yet change
+        if (!early && c.limits.webSearch && worthSearching(high, k) && soFar(text, 'sure') === 'high' && (soFar(text, 'brand') || !/"codes"\s*:\s*\[\s*"/.test(text))) { early = true; listingSearch({query:soFar(text, 'query'), item:name}); }
         // Once the areas to enlarge are written, the closer look and listing search have all they need
         const part = !looked && firstPart(text);
         if (part) { looked = true; ahead = startAhead(t, c, part, canAsk, mine.signal); }
@@ -713,7 +713,7 @@ async function check(t) {
       if (!reread) return auto && search(t, c.sample, mine.signal, ahead?.found);
       await looking; if (!live()) return;
       shownRes.searching = auto || renamed && wantsSearch();
-      if (shownRes.searching) return search(t, c.sample, mine.signal);
+      if (shownRes.searching) { if (t === it && view === 'result') paintResult(); return search(t, c.sample, mine.signal); }
       keep(t); if (t === it && view === 'result') paintResult();
     };
     await Promise.all([looking, searching()]);
@@ -969,7 +969,7 @@ Reply with only this JSON in plain British English: {"exact":false,"brand":"","i
   const x = readJSON(out.text);
   if (x.note) d.code_note = `${String(x.note).slice(0, 200)} Codes can be copied, so this doesn't show it's real.`;
   if (x.exact !== true || !x.item) return false;
-  Object.assign(d, {coded:true, item:String(x.item).slice(0, 80), brand:String(x.brand || d.brand || '').slice(0, 40), query:String(x.query || x.item).slice(0, 80), describe:`${String(x.item).slice(0, 80)}, ${codes.join(', ')}. ${d.describe || ''}`});
+  Object.assign(d, {coded:true, retail_sgd:0, item:String(x.item).slice(0, 80), brand:String(x.brand || d.brand || '').slice(0, 40), query:String(x.query || x.item).slice(0, 80), describe:`${String(x.item).slice(0, 80)}, ${codes.join(', ')}. ${d.describe || ''}`});
   if (d.authenticity === 'unbranded' && x.brand) d.authenticity = 'cannot_tell';
   return true;
 }
@@ -1132,7 +1132,7 @@ const paidSGD = t => { const c = priceCurOf(t), p = t.bought && priceOf(t.paid, 
 const shopCells = t => { const c = priceCurOf(t), p = priceOf(t.price, c); return p && toSGD(p, c) >= TINY ? [p, c, two(toSGD(p, c))] : ['', '', '']; }; // a typing slip isn't saved
 const fakeCell = d => txt((AUTH[d.unsure ? 'unsure' : d.authenticity] || ["Can't tell"])[0]);
 // What the row holds that can still change
-const markOf = t => JSON.stringify([t.bought, paidSGD(t), shopCells(t), fakeCell(t.res.d)]);
+const markOf = t => JSON.stringify([t.bought, paidSGD(t), shopCells(t), fakeCell(t.res.d), [two(t.res.d.low_sgd), two(t.res.d.high_sgd)]]);
 // Bought and paid can also be edited in My finds, so they are only written over when changed here
 const boughtChanged = (mark, old) => { const [b, p] = JSON.parse(mark), [wb, wp] = JSON.parse(old || '[]'); return b !== wb || p !== wp; };
 function paintSave(t) {
@@ -1159,11 +1159,13 @@ async function markRow(key, n, bought, paid) {
 // The same for a find saved from this screen, where the shop price or the fake check may have changed too
 async function updateRow(t, mark, old) {
   const i = await findRow(t.savedKey, t.savedRow); if (!i) throw {code:'moved'};
-  const [bought, paid, shop, fake] = JSON.parse(mark), [, , wasShop, wasFake] = JSON.parse(old || '[]');
+  const [bought, paid, shop, fake, worth] = JSON.parse(mark), [, , wasShop, wasFake, wasWorth] = JSON.parse(old || '[]');
   const put = (range, row) => sheets('update_values', {range, values:[row]});
   if (String(shop) !== String(wasShop)) await put(`Finds!D${i}:F${i}`, shop);
   if (fake !== wasFake) await put(`Finds!K${i}`, [fake]);
   if (boughtChanged(mark, old)) { await put(`Finds!I${i}`, [bought ? 'Yes' : 'No']); await put(`Finds!P${i}`, [bought ? paid : '']); }
+  // Last, and the key with it: the row is found again by its value
+  if (String(worth) !== String(wasWorth)) { await put(`Finds!G${i}:H${i}`, worth); t.savedKey = [t.savedKey[0], ...worth]; }
   return i;
 }
 $('save').onclick = async () => {
@@ -1438,7 +1440,7 @@ function totals(saved) {
 function savedRow({r, n}) {
   const code = Object.hasOwn(RATES, r[4]) ? r[4] : home, bought = r[8] === 'Yes';
   // Only the S$ figure is stored, so converting back needs rounding: 299983.83 was 300000
-  const back = x => code === 'SGD' ? two(x) : Number((x * RATES[code]).toPrecision(4));
+  const back = x => two(code === 'SGD' ? x : Number((x * RATES[code]).toPrecision(4))); // 4.998 would be read as 4,998
   const input = h('input', {className:'in', inputMode:'decimal', autocomplete:'off', value:bought && sheetNum(r[15]) ? String(back(sheetNum(r[15]))) : sheetNum(r[3]) ? String(sheetNum(r[3])) : ''});
   input.setAttribute('aria-label', `What you paid for ${r[1]}, in ${code}`);
   const msg = h('p', {className:'small', role:'status'});

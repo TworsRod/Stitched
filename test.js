@@ -436,11 +436,11 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.evaluate(text => release({ text }), half + '0,"authenticity":"cannot_tell"}');
   await p.locator('#result').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   assert.deepEqual(await p.evaluate(() => fired), ['levis 501 used price Carousell Singapore', 'levis 501 sold price eBay', 'levis 501 official price Singapore']);
-  assert.deepEqual(await p.evaluate(() => wheres), ['', '', 'Singapore']); // the price new is searched as if from here
+  assert.deepEqual(await p.evaluate(() => wheres), ['Singapore', '', 'Singapore']); // Carousell and the price new are searched as if from here
 
   // The closer look and listing search start as soon as "boxes" is written, and aren't asked for twice
   await p.click('#again'); await snap(1); await p.evaluate(() => { window.stream = null; window.looks = []; });
-  const whole = JSON.stringify({ item: 'Ralph Lauren polo', brand: 'Ralph Lauren', query: 'rl polo', checks: [], authenticity: 'no_warning_signs', low_sgd: 40, high_sgd: 50, market: 'SG', boxes: [], story: 'x' });
+  const whole = JSON.stringify({ item: 'Ralph Lauren polo', brand: 'Ralph Lauren', sure: 'high', query: 'rl polo', checks: [], authenticity: 'no_warning_signs', low_sgd: 40, high_sgd: 50, market: 'SG', boxes: [], story: 'x' });
   await reply({ hang: true }, { text: '{"low_sgd":40,"high_sgd":50,"listings":[]}' }); const n1 = await p.evaluate(() => calls.length); await p.click('#go'); await p.waitForFunction(() => window.stream);
   await p.evaluate(text => stream({ text }), whole.slice(0, whole.indexOf(',"boxes"')));
   assert.equal(await text('#found'), 'Looks like: Ralph Lauren polo\nRough price: S$40 to S$50 if real');
@@ -614,6 +614,15 @@ require('child_process').execSync('python3 build.py', { cwd: __dirname, env: { .
   await p.click('#go'); await p.locator('#result').waitFor(); await p.getByText("Codes can be copied").waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
   const [lookedUp, searchAsk] = await p.evaluate(() => calls.slice(-2).map(c => c.prompt)); assert(lookedUp.includes("CW2288-111") && !lookedUp.includes("say real") && searchAsk.includes('Nike Air Force 1'));
   assert((await text('#result')).includes('Nike Air Force 1'));
+  // An unsure item is read close up first: a better name there moves the price, and the listings are searched with it
+  await p.click('#again'); await p.setInputFiles('#gallery', [{ name: 'big.png', mimeType: 'image/png', buffer: Buffer.from(big, 'base64') }]); await nPics(1);
+  await p.evaluate(() => { window.closeReplies = [{ text: '{"authenticity":"cannot_tell","checks":[{"what":"Label","result":"ok","note":"Reads Barbour"}],"summary":"Label reads Barbour","read":{"differs":true,"brand":"Barbour","item":"Barbour Bedale wax jacket","query":"barbour bedale","low_sgd":90,"high_sgd":140}}' }]; });
+  await reply(look({ item: 'Waxed jacket', brand: '', sure: 'low', retail_sgd: 30, boxes: [{ photo: 1, x: .1, y: .1, w: .12, h: .1 }] }), { text: '{"low_sgd":1,"high_sgd":2,"listings":[]}' });
+  const n2 = await p.evaluate(() => calls.length); await p.click('#go'); await p.getByText('corrected from the close-up (first: Waxed jacket)').waitFor(); await p.locator('#searching').waitFor({ state: 'hidden' });
+  assert.equal(await text('#item'), 'Barbour Bedale wax jacket');
+  const asked2 = await p.evaluate(n => calls.slice(n).map(c => c.prompt), n2); assert.equal(asked2.length, 2); assert(asked2[1].includes('Barbour Bedale') && asked2[1].includes('S$90 to S$140'));
+  assert((await p.evaluate(() => looks.at(-1).prompt)).includes('"read":{"differs"'));
+  assert((await text('#both')).includes('S$90') && !(await text('#both')).includes('S$30'));
   // Of the three frames a tap takes, the sharpest is kept: here only the second isn't blurred
   await p.click('#again');
   await p.evaluate(() => { const P = CanvasRenderingContext2D.prototype, draw = window.draw = P.drawImage; window.frames = 0;
